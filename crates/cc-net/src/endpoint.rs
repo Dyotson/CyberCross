@@ -1,6 +1,6 @@
 //! The endpoint: handshakes, the connection table and the sans-IO driving interface.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
 use snow::HandshakeState;
@@ -22,6 +22,44 @@ const MAX_HANDSHAKE_PATHS: usize = 4;
 /// comes back.
 const RESP_BURST: u32 = 8;
 const RESP_REFILL: Duration = Duration::from_millis(25);
+
+/// Handshake ephemeral keys remembered after their response cache entry is gone.
+const MAX_SEEN_INITS: usize = 4096;
+
+/// The ephemeral keys of the `HS_INIT`s this endpoint surfaced, most recent
+/// `MAX_SEEN_INITS` of them. A recorded `HS_INIT` replayed after its cached response
+/// expired must not start a new handshake, so it is checked before any key exchange.
+struct SeenInits {
+    order: VecDeque<[u8; wire::NOISE_EPHEMERAL]>,
+    set: BTreeSet<[u8; wire::NOISE_EPHEMERAL]>,
+    cap: usize,
+}
+
+impl SeenInits {
+    fn new(cap: usize) -> Self {
+        SeenInits {
+            order: VecDeque::new(),
+            set: BTreeSet::new(),
+            cap,
+        }
+    }
+
+    fn contains(&self, key: &[u8; wire::NOISE_EPHEMERAL]) -> bool {
+        self.set.contains(key)
+    }
+
+    fn insert(&mut self, key: [u8; wire::NOISE_EPHEMERAL]) {
+        if !self.set.insert(key) {
+            return;
+        }
+        self.order.push_back(key);
+        while self.order.len() > self.cap {
+            if let Some(old) = self.order.pop_front() {
+                self.set.remove(&old);
+            }
+        }
+    }
+}
 
 /// Identifies a handshake by what the guest chose: the same bytes retransmitted map to
 /// the same key.
@@ -77,6 +115,7 @@ pub struct Endpoint {
     outbound: Option<Outbound>,
     handshakes: BTreeMap<HsKey, HsEntry>,
     tokens: BTreeMap<u64, HsKey>,
+    seen_inits: SeenInits,
     next_token: u64,
     transmits: VecDeque<Transmit>,
     events: EventQueue,
@@ -111,6 +150,7 @@ impl Endpoint {
             outbound: None,
             handshakes: BTreeMap::new(),
             tokens: BTreeMap::new(),
+            seen_inits: SeenInits::new(MAX_SEEN_INITS),
             next_token: 1,
             transmits: VecDeque::new(),
             events: EventQueue::new(cap),
@@ -393,6 +433,11 @@ impl Endpoint {
             return;
         }
 
+        // Not in the cache any more but surfaced before: a replay, not a new guest.
+        if self.seen_inits.contains(&ephemeral) {
+            return;
+        }
+
         let pending = self.tokens.len();
         let from_path = self
             .handshakes
@@ -413,6 +458,7 @@ impl Endpoint {
         let token = self.next_token;
         self.next_token = self.next_token.wrapping_add(1).max(1);
         self.tokens.insert(token, key);
+        self.seen_inits.insert(ephemeral);
         self.handshakes.insert(
             key,
             HsEntry {
@@ -747,5 +793,25 @@ impl Endpoint {
     /// Counters of an established connection.
     pub fn stats(&self, conn: ConnId) -> Option<Stats> {
         self.conns.get(&conn.0).map(Connection::stats)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seen_inits_keep_only_the_most_recent() {
+        let mut seen = SeenInits::new(8);
+        for i in 0..100u8 {
+            seen.insert([i; wire::NOISE_EPHEMERAL]);
+            assert!(seen.order.len() <= 8);
+            assert_eq!(seen.order.len(), seen.set.len());
+        }
+        assert!(seen.contains(&[99; wire::NOISE_EPHEMERAL]));
+        assert!(seen.contains(&[92; wire::NOISE_EPHEMERAL]));
+        assert!(!seen.contains(&[91; wire::NOISE_EPHEMERAL]));
+        seen.insert([99; wire::NOISE_EPHEMERAL]);
+        assert_eq!(seen.order.len(), 8);
     }
 }

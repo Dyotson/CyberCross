@@ -983,4 +983,67 @@ mod tests {
         }
         assert!(n <= 14, "queued {n}");
     }
+
+    fn other_path() -> Path {
+        Path::Direct(SocketAddr::from((Ipv4Addr::new(10, 0, 0, 2), 4001)))
+    }
+
+    fn drain(c: &mut Connection, now: Time, cfg: &Config) -> Vec<Path> {
+        let mut paths = Vec::new();
+        while let Some(t) = c.next_transmit(now, cfg) {
+            paths.push(t.path);
+        }
+        paths
+    }
+
+    fn with_second_path(cfg: &Config) -> Connection {
+        let mut c = conn(Role::Guest, Duration::from_secs(1));
+        assert_eq!(c.paths.active(), Some(direct()));
+        c.add_path(other_path(), Duration::from_secs(1));
+        // First packets: the probe of the new path and the initial keepalive.
+        let first = drain(&mut c, Duration::from_secs(1), cfg);
+        assert!(first.contains(&direct()) && first.contains(&other_path()));
+        c
+    }
+
+    #[test]
+    fn probes_on_other_paths_do_not_postpone_the_keepalive() {
+        let mut cfg = cfg();
+        cfg.probe_interval = Duration::from_millis(400);
+        cfg.ack_delay = Duration::from_secs(60);
+        let mut c = with_second_path(&cfg);
+        for ms in [1400, 1800] {
+            let sent = drain(&mut c, Duration::from_millis(ms), &cfg);
+            assert_eq!(sent, vec![other_path()], "only a probe at {ms} ms");
+        }
+        // One interval after the last packet on the active path.
+        assert_eq!(
+            c.next_timeout(Duration::from_millis(1800), &cfg),
+            Duration::from_secs(2)
+        );
+        let sent = drain(&mut c, Duration::from_secs(2), &cfg);
+        assert!(sent.contains(&direct()), "keepalive due on the active path");
+    }
+
+    #[test]
+    fn pongs_on_other_paths_do_not_postpone_the_keepalive() {
+        let mut cfg = cfg();
+        cfg.probe_interval = Duration::from_secs(30);
+        cfg.ack_delay = Duration::from_secs(60);
+        let mut c = with_second_path(&cfg);
+        let mut events = EventQueue::new(16);
+        let mut body = vec![0u8; wire::ACK_FIELDS];
+        wire::put_ping(&mut body, 9);
+        let at = Duration::from_millis(1500);
+        c.handle_data(at, other_path(), &seal(0, &body), &cfg, &mut events);
+        let sent = drain(&mut c, at, &cfg);
+        assert_eq!(sent, vec![other_path()], "only the PONG, on its own path");
+        assert_eq!(
+            c.next_timeout(at, &cfg),
+            Duration::from_secs(2),
+            "keepalive still measured from the last active-path packet"
+        );
+        let sent = drain(&mut c, Duration::from_secs(2), &cfg);
+        assert!(sent.contains(&direct()), "keepalive due on the active path");
+    }
 }

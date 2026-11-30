@@ -1,6 +1,8 @@
 use std::fmt;
 use std::time::Duration;
 
+use zeroize::Zeroize;
+
 /// Settings of an [`Endpoint`](crate::Endpoint). The timing fields default to the values
 /// in section 6 of the protocol; changing them is meant for tests.
 #[derive(Clone)]
@@ -91,6 +93,12 @@ impl Config {
             max_pending_events: 16384,
             max_unreliable_queue: 256,
         }
+    }
+}
+
+impl Drop for Config {
+    fn drop(&mut self) {
+        self.psk.zeroize();
     }
 }
 

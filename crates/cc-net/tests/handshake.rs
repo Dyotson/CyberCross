@@ -447,3 +447,84 @@ fn a_guest_has_one_outbound_connection() {
         Err(Error::PayloadTooLarge)
     );
 }
+
+fn reject_incoming(host: &mut Endpoint, now: std::time::Duration) -> bool {
+    let Some(Event::Incoming { token, .. }) = host.poll_event() else {
+        return false;
+    };
+    host.reject(now, token, b"\x04").unwrap();
+    while host.poll_transmit(now).is_some() {}
+    true
+}
+
+#[test]
+fn replayed_init_after_cache_expiry_is_silent() {
+    let mut cfg = config();
+    cfg.listen = false;
+    let mut guest = Endpoint::new(cfg);
+    let mut host = Endpoint::new(config());
+    let (gp, hp) = (guest_addr(0), host_path(0));
+    let init = first_init(&mut guest, ms(0), hp);
+    host.handle_datagram(ms(1), gp, &init.data);
+    let Some(Event::Incoming { token, .. }) = host.poll_event() else {
+        panic!()
+    };
+    host.accept(ms(2), token, WELCOME).unwrap();
+    while host.poll_transmit(ms(2)).is_some() {}
+
+    // Past the 60 s retransmission cache, the sweep has dropped the entry.
+    let later = secs(75);
+    host.handle_timeout(later);
+    // The guest never sent data, so the connection timed out meanwhile.
+    while host.poll_event().is_some() {}
+    while host.poll_transmit(later).is_some() {}
+    host.handle_datagram(later, gp, &init.data);
+    host.handle_datagram(later, Path::Direct(addr(77, 9)), &init.data);
+    assert!(host.poll_event().is_none(), "no second Incoming");
+    assert!(host.poll_transmit(later).is_none(), "no reply");
+    assert_eq!(host.pending_handshakes(), 0, "no key exchange");
+}
+
+#[test]
+fn replayed_init_after_an_unanswered_expiry_is_silent() {
+    let mut cfg = config();
+    cfg.listen = false;
+    let mut guest = Endpoint::new(cfg);
+    let mut host = Endpoint::new(config());
+    let init = first_init(&mut guest, ms(0), host_path(0));
+    host.handle_datagram(ms(1), guest_addr(0), &init.data);
+    assert!(matches!(host.poll_event(), Some(Event::Incoming { .. })));
+    host.handle_timeout(secs(11));
+    host.handle_datagram(secs(12), guest_addr(0), &init.data);
+    assert!(host.poll_event().is_none());
+    assert_eq!(host.pending_handshakes(), 0);
+}
+
+#[test]
+fn a_fresh_handshake_from_the_same_guest_still_works() {
+    let mut host = Endpoint::new(config());
+    let (gp, hp) = (guest_addr(0), host_path(0));
+    let mut cfg = config();
+    cfg.listen = false;
+    let mut first = Endpoint::new(cfg.clone());
+    let init = first_init(&mut first, ms(0), hp);
+    host.handle_datagram(ms(1), gp, &init.data);
+    assert!(reject_incoming(&mut host, ms(1)));
+    host.handle_timeout(secs(75));
+    host.handle_datagram(secs(75), gp, &init.data);
+    assert!(host.poll_event().is_none());
+
+    // The same address reconnecting picks a new ephemeral key.
+    let mut second = Endpoint::new(cfg);
+    let again = first_init(&mut second, secs(76), hp);
+    assert_ne!(again.data, init.data);
+    host.handle_datagram(secs(76), gp, &again.data);
+    let Some(Event::Incoming { token, .. }) = host.poll_event() else {
+        panic!("fresh handshake must be surfaced")
+    };
+    host.accept(secs(76), token, WELCOME).unwrap();
+    let resp = host.poll_transmit(secs(76)).expect("HS_RESP");
+    second.handle_datagram(secs(76), resp.path, &resp.data);
+    assert!(matches!(second.poll_event(), Some(Event::Connected { .. })));
+    assert_eq!(host.connection_count(), 1);
+}
