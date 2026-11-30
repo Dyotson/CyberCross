@@ -15,12 +15,12 @@ public class LocalPlayerSampler extends IScriptable {
 
   private let m_hasLast: Bool;
   private let m_lastPos: Vector4;
-  private let m_teleportHold: Float;
   private let m_slowTimer: Float;
   private let m_resyncTimer: Float;
 
   // Fields refreshed at the slow rate.
   private let m_weaponDrawn: Bool;
+  private let m_weaponId: Uint64;
   private let m_inMenu: Bool;
   private let m_healthPercent: Uint32;
   private let m_vehicleHealth: Uint32;
@@ -54,10 +54,10 @@ public class LocalPlayerSampler extends IScriptable {
   public func Reset() {
     this.InvalidateCache();
     this.m_hasLast = false;
-    this.m_teleportHold = 0.0;
     this.m_slowTimer = 1000.0;
     this.m_resyncTimer = 0.0;
     this.m_weaponDrawn = false;
+    this.m_weaponId = 0ul;
     this.m_inMenu = false;
     this.m_healthPercent = 100u;
     this.m_vehicleHealth = 100u;
@@ -78,6 +78,17 @@ public class LocalPlayerSampler extends IScriptable {
 
   public func GetFlags() -> Uint32 {
     return this.m_flags;
+  }
+
+  // The TweakDB id (as the network number) of the weapon the player holds drawn, 0 when the
+  // hands are empty or the weapon is holstered. Refreshed at the slow rate.
+  public func GetDrawnWeapon() -> Uint64 {
+    return this.m_weaponId;
+  }
+
+  // Health of the player in percent, refreshed at the slow rate.
+  public func GetHealthPercent() -> Uint32 {
+    return this.m_healthPercent;
   }
 
   // Samples the player and commits the state to the core. The caller checks that the
@@ -107,10 +118,7 @@ public class LocalPlayerSampler extends IScriptable {
       teleported = Vector4.Distance(position, this.m_lastPos) > this.m_settings.teleportJump;
     }
     if teleported {
-      this.m_teleportHold = this.m_settings.teleportFlagHold;
       this.m_hasVehicleRotation = false;
-    } else if this.m_teleportHold > 0.0 {
-      this.m_teleportHold -= dt;
     }
 
     let mounted: Bool = false;
@@ -136,7 +144,8 @@ public class LocalPlayerSampler extends IScriptable {
     if this.m_inMenu {
       flags |= CC_PF_IN_MENU();
     }
-    if this.m_teleportHold > 0.0 {
+    // The core latches this bit until a state carrying it has gone out.
+    if teleported {
       flags |= CC_PF_TELEPORTED();
     }
 
@@ -173,8 +182,8 @@ public class LocalPlayerSampler extends IScriptable {
 
   // Fields that change slowly or cost several native calls to read.
   private func SampleSlow(player: ref<PlayerPuppet>, game: GameInstance) {
-    let weapon: ref<WeaponObject> = GameObject.GetActiveWeapon(player);
-    this.m_weaponDrawn = IsDefined(weapon) && !WeaponObject.IsFists(weapon.GetItemID());
+    this.m_weaponId = CCDrawnWeaponId(player);
+    this.m_weaponDrawn = this.m_weaponId != 0ul;
 
     let uiBlackboard: ref<IBlackboard> = GameInstance.GetBlackboardSystem(game).Get(GetAllBlackboardDefs().UI_System);
     this.m_inMenu = IsDefined(uiBlackboard) && uiBlackboard.GetBool(GetAllBlackboardDefs().UI_System.IsInMenu);
@@ -252,8 +261,14 @@ public class LocalPlayerSampler extends IScriptable {
     if blackboard.GetInt(defs.PlayerStateMachine.Swimming) != EnumInt(gamePSMSwimming.Default) {
       flags |= CC_PF_SWIMMING();
     }
-    if blackboard.GetInt(defs.PlayerStateMachine.Vitals) == EnumInt(gamePSMVitals.Dead) {
+    let vitals: Int32 = blackboard.GetInt(defs.PlayerStateMachine.Vitals);
+    if vitals == EnumInt(gamePSMVitals.Dead) {
       flags |= CC_PF_DEAD();
+    }
+    // The game has no downed state; the short wait for the Second Heart revive is the
+    // nearest thing to one.
+    if vitals == EnumInt(gamePSMVitals.Resurrecting) {
+      flags |= CC_PF_DOWNED();
     }
     if blackboard.GetInt(defs.PlayerStateMachine.Combat) == EnumInt(gamePSMCombat.InCombat) {
       flags |= CC_PF_IN_COMBAT();

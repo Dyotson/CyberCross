@@ -35,6 +35,26 @@ public class RemotePlayerManager extends CyberCrossModule {
     return ArraySize(this.m_players);
   }
 
+  // The remote player at an index of the current list, or null.
+  public func PlayerAt(index: Int32) -> ref<RemotePlayer> {
+    if index < 0 || index >= ArraySize(this.m_players) {
+      return null;
+    }
+    return this.m_players[index];
+  }
+
+  public func FindPlayer(id: Uint32) -> ref<RemotePlayer> {
+    return this.Find(id);
+  }
+
+  // Removes a player's puppet and lets a new one spawn at once.
+  public func Respawn(game: GameInstance, id: Uint32) {
+    let player: ref<RemotePlayer> = this.Find(id);
+    if IsDefined(player) {
+      player.Despawn(this.m_spawner, game, this.m_now, 0.0);
+    }
+  }
+
   // Finds the puppet of a remote player, for the parts of the mod that act on it.
   public func FindPuppet(id: Uint32) -> wref<ScriptedPuppet> {
     let player: ref<RemotePlayer> = this.Find(id);

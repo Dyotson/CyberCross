@@ -37,6 +37,8 @@ public class RemotePlayer extends IScriptable {
   public let pose: RemotePose;
   // Set by the manager each frame the core still lists this player.
   public let listed: Bool;
+  // True while the puppet must stay where it is (a dead body); cleared with the puppet.
+  public let holdPosition: Bool;
 
   private let m_ticket: ref<PuppetTicket>;
   private let m_puppet: wref<ScriptedPuppet>;
@@ -130,6 +132,7 @@ public class RemotePlayer extends IScriptable {
     this.m_ticket = null;
     this.m_puppet = null;
     this.m_setupDone = false;
+    this.holdPosition = false;
     this.m_nextSpawnAt = now + retryDelay;
     this.ResetMovement();
   }
@@ -166,7 +169,9 @@ public class RemotePlayer extends IScriptable {
       this.Despawn(spawner, game, now, settings.respawnDelay);
       return;
     }
-    this.Drive(settings, dt, now);
+    if !this.holdPosition {
+      this.Drive(settings, dt, now);
+    }
   }
 
   // One-time preparation after the entity exists: make it harmless to and ignored by

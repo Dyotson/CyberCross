@@ -46,7 +46,7 @@ public class CCEvent extends IScriptable {
         u32Count = 2;
         break;
       case CC_EV_PEER_JOINED():
-        u32Count = 3;
+        u32Count = 4;
         u64Count = 1;
         hasText = true;
         break;

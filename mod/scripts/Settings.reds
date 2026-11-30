@@ -1,7 +1,9 @@
 module CyberCross
 
-// Every tuning number of the gameplay scripts. Nothing here is saved; the menus of a later
-// round will build one of these from the player's choices and hand it to the system.
+// Every tuning number of the gameplay scripts. Nothing here is saved: the values are the
+// ones in `Defaults()`, so a switch is turned off by editing that function. The session
+// options the host chooses (friendly fire, host clock) are not here; they come from the core's
+// "settings" configuration key.
 public struct CyberCrossSettings {
   // Frame loop.
   // Longest frame time handed to the core, so a stall does not look like a huge step.
@@ -12,8 +14,6 @@ public struct CyberCrossSettings {
   // Local player sampling.
   // A position change larger than this between two frames counts as a teleport (metres).
   public let teleportJump: Float;
-  // How long the teleported flag stays set, so it survives the core's send rate (seconds).
-  public let teleportFlagHold: Float;
   // Horizontal speed below which the player counts as standing still (m/s).
   public let idleSpeed: Float;
   // Upper bounds of walking and jogging; anything faster is sprinting (m/s).
@@ -80,19 +80,42 @@ public struct CyberCrossSettings {
   public let clockThreshold: Int32;
   // Shortest pause between two corrections (real seconds).
   public let clockMinInterval: Float;
-  // Session flags the host announces (CC_SET_*).
-  public let sessionFlags: Uint32;
 
-  // Messages.
+  // Weapons and combat. Each switch only affects this machine: with one off, nothing of that
+  // kind is sent and nothing of that kind received is shown or applied.
+  // The weapon in hand is sent, and shown on the other players' characters.
+  public let syncWeapon: Bool;
+  // Shots are sent, and the other players' characters fire for show (never for damage).
+  public let syncShots: Bool;
+  // Damage dealt to another player is sent, and damage sent to this player is applied. Both
+  // also need the host's friendly fire option.
+  public let syncDamage: Bool;
+  // Health and the dead state are sent, and shown on the other players' characters.
+  public let syncHealth: Bool;
+  // Other players appear on the minimap.
+  public let showMarkers: Bool;
+  // Shortest pause between two sent shots (seconds); the host drops more than 30 a second.
+  public let fireMinInterval: Float;
+  // Shortest pause between two sent health changes that are not a change of state (seconds).
+  public let healthMinInterval: Float;
+  // Smallest health change worth sending (percentage points).
+  public let healthStep: Uint32;
+  // The largest damage accepted from another player in one hit.
+  public let maxHitDamage: Float;
+  // How far a remote shot may be aimed from its origin (metres); farther points are cut short.
+  public let maxShotRange: Float;
+
+  // Menus and messages.
   // How long a message stays on screen (seconds).
   public let messageSeconds: Float;
+  // Seconds after the world has loaded before an intent armed in the main menu is carried out.
+  public let intentDelay: Float;
 
   public static func Defaults() -> CyberCrossSettings {
     let s: CyberCrossSettings;
     s.maxFrameTime = 0.25;
     s.idlePollInterval = 0.5;
     s.teleportJump = 4.0;
-    s.teleportFlagHold = 0.1;
     s.idleSpeed = 0.3;
     s.walkSpeedMax = 2.3;
     s.jogSpeedMax = 5.0;
@@ -125,8 +148,18 @@ public struct CyberCrossSettings {
     s.worldTimeInterval = 5.0;
     s.clockThreshold = 30;
     s.clockMinInterval = 3.0;
-    s.sessionFlags = CC_SET_HOST_CLOCK();
+    s.syncWeapon = true;
+    s.syncShots = true;
+    s.syncDamage = true;
+    s.syncHealth = true;
+    s.showMarkers = true;
+    s.fireMinInterval = 0.04;
+    s.healthMinInterval = 0.25;
+    s.healthStep = 1u;
+    s.maxHitDamage = 5000.0;
+    s.maxShotRange = 200.0;
     s.messageSeconds = 4.0;
+    s.intentDelay = 3.0;
     return s;
   }
 }

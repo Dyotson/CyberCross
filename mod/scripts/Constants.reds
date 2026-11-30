@@ -123,6 +123,20 @@ public func CC_OUT_SETTINGS() -> Int32 { return 10; }
 public func CC_OUT_MARKER() -> Int32 { return 11; }
 public func CC_OUT_APPEARANCE() -> Int32 { return 12; }
 
+// Equipment slot numbers of CC_OUT_EQUIP and CC_EV_EQUIP. The protocol carries the slot as
+// an opaque byte; the scripts only use the weapon in the right hand, which is slot 0.
+public func CC_EQUIP_SLOT_WEAPON() -> Uint32 { return 0u; }
+
+// Bits of the flags of CC_OUT_HIT.
+public func CC_HIT_HEADSHOT() -> Uint32 { return 1u; }
+public func CC_HIT_MELEE() -> Uint32 { return 2u; }
+public func CC_HIT_EXPLOSIVE() -> Uint32 { return 4u; }
+
+// States of CC_OUT_HEALTH and CC_F_HEALTH_STATE.
+public func CC_HEALTH_ALIVE() -> Uint32 { return 0u; }
+public func CC_HEALTH_DOWNED() -> Uint32 { return 1u; }
+public func CC_HEALTH_DEAD() -> Uint32 { return 2u; }
+
 // Session settings flags.
 public func CC_SET_FRIENDLY_FIRE() -> Uint32 { return 1u; }
 public func CC_SET_HOST_CLOCK() -> Uint32 { return 2u; }

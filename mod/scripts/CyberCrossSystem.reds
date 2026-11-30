@@ -31,6 +31,8 @@ public class CyberCrossSystem extends ScriptableSystem {
   private let m_sampler: ref<LocalPlayerSampler>;
   private let m_remote: ref<RemotePlayerManager>;
   private let m_clock: ref<HostClock>;
+  private let m_combat: ref<CyberCrossCombat>;
+  private let m_markers: ref<MapMarkers>;
   private let m_modules: array<ref<CyberCrossModule>>;
 
   private let m_player: wref<PlayerPuppet>;
@@ -42,12 +44,11 @@ public class CyberCrossSystem extends ScriptableSystem {
   private let m_state: Int32;
   // The options in force: the host's own, or what the host announced to this guest.
   private let m_sessionFlags: Uint32;
-  // Seconds after a successful start during which the core may still report offline.
-  private let m_startGraceUntil: Float;
-  private let m_time: Float;
-  private let m_quietUntil: Float;
   private let m_lastEngineTime: Double;
   private let m_hasLastEngineTime: Bool;
+  // Engine time at which an intent armed in the main menu may be carried out, once the world
+  // has settled after loading.
+  private let m_intentAt: Double;
 
   private let m_peerIds: array<Uint32>;
   private let m_peerNames: array<String>;
@@ -74,6 +75,14 @@ public class CyberCrossSystem extends ScriptableSystem {
     this.m_clock = new HostClock();
     this.m_clock.Init(this.m_settings);
     this.RegisterModule(this.m_clock);
+
+    this.m_combat = new CyberCrossCombat();
+    this.m_combat.Init(this.m_settings);
+    this.RegisterModule(this.m_combat);
+
+    this.m_markers = new MapMarkers();
+    this.m_markers.Init(this.m_settings);
+    this.RegisterModule(this.m_markers);
   }
 
   public func OnDetach() {
@@ -89,6 +98,7 @@ public class CyberCrossSystem extends ScriptableSystem {
     this.m_playerId = puppet.GetEntityID();
     this.m_attached = true;
     this.m_hasLastEngineTime = false;
+    this.m_intentAt = EngineTime.ToDouble(GameInstance.GetEngineTime(this.GetGameInstance())) + Cast<Double>(this.m_settings.intentDelay);
     this.StartLoop();
   }
 
@@ -122,6 +132,10 @@ public class CyberCrossSystem extends ScriptableSystem {
 
   public func GetRemotePlayers() -> ref<RemotePlayerManager> {
     return this.m_remote;
+  }
+
+  public func GetCombat() -> ref<CyberCrossCombat> {
+    return this.m_combat;
   }
 
   // The session settings in force (CC_SET_*): the host's choice, as announced to guests.
@@ -163,18 +177,18 @@ public class CyberCrossSystem extends ScriptableSystem {
   // One line describing the session, for a menu.
   public func GetStatusText() -> String {
     if !CC_IsReady() {
-      return "CyberCross is not loaded";
+      return CCText.NotLoaded();
     }
     let players: Uint32 = CC_Stat(CC_STAT_PLAYERS());
     switch CC_State() {
       case CC_STATE_CONNECTING():
-        return "Connecting";
+        return CCText.Connecting();
       case CC_STATE_HOSTING():
-        return s"Hosting, \(players) players";
+        return CCText.HostingCount(players);
       case CC_STATE_JOINED():
-        return s"Joined, \(players) players, \(CC_Stat(CC_STAT_PING_MS())) ms";
+        return CCText.JoinedCount(players, CC_Stat(CC_STAT_PING_MS()));
       default:
-        return "Offline";
+        return CCText.Offline();
     }
   }
 
@@ -190,12 +204,12 @@ public class CyberCrossSystem extends ScriptableSystem {
   // Joins the session whose invite is on the clipboard.
   public func JoinFromClipboard() -> Bool {
     if !CC_IsReady() {
-      this.Notify("CyberCross is not loaded", true);
+      this.Notify(CCText.NotLoaded(), true);
       return false;
     }
     let invite: String = CC_ClipboardGet();
     if StrLen(invite) == 0 {
-      this.Notify("The clipboard is empty", true);
+      this.Notify(CCText.ClipboardEmpty(), true);
       return false;
     }
     return this.Join(invite);
@@ -219,30 +233,29 @@ public class CyberCrossSystem extends ScriptableSystem {
     if wasActive {
       this.ApplyState(CC_STATE_OFFLINE(), 0);
     }
-    this.DiscardEvents();
   }
 
   // Copies the hosted session's invite to the clipboard.
   public func CopyInvite() -> Bool {
     let invite: String = CC_IsReady() ? CC_Invite() : "";
     if StrLen(invite) == 0 {
-      this.Notify("There is no invite: you are not hosting", true);
+      this.Notify(CCText.NotHosting(), true);
       return false;
     }
     CC_ClipboardSet(invite);
-    this.Notify(s"Invite copied: \(invite)", false);
+    this.Notify(CCText.InviteCopied(invite), false);
     return true;
   }
 
   // Guest only. Moves the local player next to the host.
   public func TeleportToHost() -> Bool {
     if !CC_IsReady() || CC_State() != CC_STATE_JOINED() {
-      this.Notify("You are not in a session as a guest", true);
+      this.Notify(CCText.NotGuest(), true);
       return false;
     }
     let player: ref<PlayerPuppet> = this.GetLocalPlayer();
     if !IsDefined(player) || !CC_RemoteSelect(1u) || CC_RemoteU32(CC_F_HAS_STATE()) != 1u {
-      this.Notify("The host's position is not known yet", true);
+      this.Notify(CCText.HostPositionUnknown(), true);
       return false;
     }
     let target: Vector4 = CCVector(CC_RemoteF32(CC_F_POS_X()), CC_RemoteF32(CC_F_POS_Y()), CC_RemoteF32(CC_F_POS_Z()), 1.0);
@@ -267,6 +280,9 @@ public class CyberCrossSystem extends ScriptableSystem {
 
   // Shows a message to the player. The one place the mod writes to the screen.
   public func Notify(text: String, isProblem: Bool) {
+    if isProblem {
+      CCUiState.Get().note = text;
+    }
     let kind: SimpleMessageType = isProblem ? SimpleMessageType.Negative : SimpleMessageType.Neutral;
     CCShowMessage(this.GetGameInstance(), text, kind, this.m_settings.messageSeconds);
     CCLog(isProblem ? CC_LOG_WARN() : CC_LOG_INFO(), text);
@@ -320,10 +336,10 @@ public class CyberCrossSystem extends ScriptableSystem {
     if polled == CC_STATE_OFFLINE() && this.m_state == CC_STATE_OFFLINE() {
       // Idle: the next active frame starts its frame time from zero.
       this.m_hasLastEngineTime = false;
+      this.CarryOutIntent();
       return;
     }
     let dt: Float = this.MeasureFrameTime();
-    this.m_time += dt;
 
     let player: ref<PlayerPuppet> = this.GetLocalPlayer();
     let active: Bool = polled == CC_STATE_HOSTING() || polled == CC_STATE_JOINED();
@@ -334,11 +350,9 @@ public class CyberCrossSystem extends ScriptableSystem {
     CC_Frame(dt);
     this.DrainEvents();
 
-    // An event can be missed or arrive late; the polled state keeps the lifecycle right.
-    // Right after a start the core may still say offline, which is not an ending.
+    // An event can arrive late; the polled state keeps the lifecycle right.
     let current: Int32 = CC_State();
-    let startingUp: Bool = this.m_state == CC_STATE_CONNECTING() && current == CC_STATE_OFFLINE() && this.m_time < this.m_startGraceUntil;
-    if current != this.m_state && !startingUp {
+    if current != this.m_state {
       this.ApplyState(current, 0);
     }
     if this.IsActive() && IsDefined(player) {
@@ -347,6 +361,26 @@ public class CyberCrossSystem extends ScriptableSystem {
         this.m_modules[i].OnFrame(this, player, dt);
         i += 1;
       }
+    }
+  }
+
+  // Hosts or joins as the player chose in the main menu, once the world has settled.
+  private func CarryOutIntent() {
+    let ui: ref<CCUiState> = CCUiState.Get();
+    if ui.intentKind == 0 || !this.m_attached || !IsDefined(this.GetLocalPlayer()) {
+      return;
+    }
+    let now: Double = EngineTime.ToDouble(GameInstance.GetEngineTime(this.GetGameInstance()));
+    if now < this.m_intentAt {
+      return;
+    }
+    let kind: Int32 = ui.intentKind;
+    let invite: String = ui.intentInvite;
+    ui.ClearIntent();
+    if kind == 1 {
+      this.Host();
+    } else {
+      this.Join(invite);
     }
   }
 
@@ -414,22 +448,19 @@ public class CyberCrossSystem extends ScriptableSystem {
   }
 
   private func OnPeerJoined(ev: ref<CCEvent>) {
-    let id: Uint32 = ev.U32(0);
-    this.RememberPeer(id, ev.text);
-    // A guest is told about everyone already present right after connecting; that burst and
-    // the notice about itself are not worth a message each.
-    if id == CC_LocalId() || this.m_time < this.m_quietUntil {
-      return;
+    this.RememberPeer(ev.U32(0), ev.text);
+    // Players who were there before this one joined are not news.
+    if ev.U32(3) == 0u {
+      this.Notify(CCText.PlayerJoined(ev.text), false);
     }
-    this.Notify(s"\(ev.text) joined", false);
   }
 
   private func OnPeerLeft(ev: ref<CCEvent>) {
     let id: Uint32 = ev.U32(0);
     let name: String = StrLen(ev.text) > 0 ? ev.text : this.PeerName(id);
     this.ForgetPeer(id);
-    if id != CC_LocalId() && StrLen(name) > 0 {
-      this.Notify(s"\(name) left", false);
+    if StrLen(name) > 0 {
+      this.Notify(CCText.PlayerLeft(name), false);
     }
   }
 
@@ -468,6 +499,9 @@ public class CyberCrossSystem extends ScriptableSystem {
       return;
     }
     this.m_state = newState;
+    if newState != CC_STATE_OFFLINE() {
+      CCUiState.Get().note = "";
+    }
     if previous == CC_STATE_OFFLINE() && newState != CC_STATE_OFFLINE() {
       this.BeginSession();
     }
@@ -475,15 +509,14 @@ public class CyberCrossSystem extends ScriptableSystem {
     switch newState {
       case CC_STATE_CONNECTING():
         if previous == CC_STATE_OFFLINE() {
-          this.Notify("Connecting", false);
+          this.Notify(CCText.Connecting(), false);
         }
         break;
       case CC_STATE_HOSTING():
         this.OnHosting();
         break;
       case CC_STATE_JOINED():
-        this.m_quietUntil = this.m_time + 2.0;
-        this.Notify("Connected to the session", false);
+        this.Notify(CCText.Connected(), false);
         break;
       default:
         if previous != CC_STATE_OFFLINE() {
@@ -491,26 +524,37 @@ public class CyberCrossSystem extends ScriptableSystem {
           if error != 0 {
             this.Notify(CC_ErrorText(error), true);
           } else {
-            this.Notify("Left the session", false);
+            this.Notify(CCText.LeftSession(), false);
           }
         }
         break;
     }
+    CCUiState.Get().RequestRefresh(this.GetGameInstance());
   }
 
   private func OnHosting() {
-    this.m_sessionFlags = this.m_settings.sessionFlags;
-    this.AnnounceSettings();
+    // The core starts the session with the flags of its "settings" key and tells guests
+    // itself; the host only has to know them.
+    this.m_sessionFlags = this.ConfiguredFlags();
     let invite: String = CC_Invite();
     if StrLen(invite) > 0 {
       CC_ClipboardSet(invite);
-      this.Notify(s"Hosting. Invite copied: \(invite)", false);
+      this.Notify(CCText.HostingInviteCopied(invite), false);
     } else {
-      this.Notify("Hosting", false);
+      this.Notify(CCText.Hosting(), false);
     }
   }
 
-  // The host tells guests which options are on. Guests learn them from the core.
+  private func ConfiguredFlags() -> Uint32 {
+    let value: Int32 = StringToInt(CC_ConfigGet("settings"), 0);
+    if value < 0 {
+      return 0u;
+    }
+    return Cast<Uint32>(value) & (CC_SET_FRIENDLY_FIRE() | CC_SET_HOST_CLOCK());
+  }
+
+  // Host only: tells the guests which options are on after a change. A guest learns them
+  // from the core's settings event.
   private func AnnounceSettings() {
     this.m_sessionFlags = this.m_sessionFlags & (CC_SET_FRIENDLY_FIRE() | CC_SET_HOST_CLOCK());
     CC_SendBegin(CC_OUT_SETTINGS());
@@ -559,19 +603,17 @@ public class CyberCrossSystem extends ScriptableSystem {
 
   private func CanStart() -> Bool {
     if !CC_IsReady() {
-      this.Notify("CyberCross is not loaded", true);
+      this.Notify(CCText.NotLoaded(), true);
       return false;
     }
     if !this.m_attached {
-      this.Notify("Load a save first", true);
+      this.Notify(CCText.LoadSaveFirst(), true);
       return false;
     }
     if CC_State() != CC_STATE_OFFLINE() {
       this.Notify(CC_ErrorText(CC_ERR_BUSY()), true);
       return false;
     }
-    // Events of an earlier session must not be mistaken for this one's.
-    this.DiscardEvents();
     return true;
   }
 
@@ -580,22 +622,9 @@ public class CyberCrossSystem extends ScriptableSystem {
       this.Notify(CC_ErrorText(result), true);
       return false;
     }
-    let state: Int32 = CC_State();
-    if state == CC_STATE_OFFLINE() {
-      state = CC_STATE_CONNECTING();
-    }
-    this.m_startGraceUntil = this.m_time + 3.0;
-    this.ApplyState(state, 0);
+    // The core is connecting from the moment a start succeeds.
+    this.ApplyState(CC_State(), 0);
     this.EnsureLoop();
     return true;
-  }
-
-  // Empties the core's event queue without acting on it.
-  private func DiscardEvents() {
-    CC_Frame(0.0);
-    let budget: Int32 = 1024;
-    while budget > 0 && CC_EventNext() != CC_EV_NONE() {
-      budget -= 1;
-    }
   }
 }

@@ -23,4 +23,19 @@ for extra in "$@"; do
     args+=(-s "$extra")
 done
 
-"$cli" compile "${args[@]}" -b "$bundle" -o "$out/check.redscripts"
+# Older compilers (0.5.x) report a failed build in their output but still exit with 0, so
+# the output is checked as well as the status.
+status=0
+"$cli" compile "${args[@]}" -b "$bundle" -o "$out/check.redscripts" 2>&1 | tee "$out/log" || status=$?
+if [[ $status -ne 0 ]]; then
+    echo "check-scripts: the compiler exited with status $status" >&2
+    exit "$status"
+fi
+if grep -qE '(^|[^[:alpha:]])ERROR([^[:alpha:]]|$)|Build failed' "$out/log"; then
+    echo "check-scripts: the compiler reported errors" >&2
+    exit 1
+fi
+if [[ ! -s "$out/check.redscripts" ]]; then
+    echo "check-scripts: the compiler produced no output file" >&2
+    exit 1
+fi
