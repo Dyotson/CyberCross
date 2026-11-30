@@ -61,6 +61,7 @@ public class CCPeerCombat extends IScriptable {
   public let deathTries: Int32;
   // Whether the player's weapon safety is off for this puppet (friendly fire).
   public let exposed: Bool;
+  public let attitudeApplied: Bool;
 }
 
 // Weapons and combat between players: the weapon in hand, shots, damage and health, in both
@@ -312,25 +313,40 @@ public class CyberCrossCombat extends IScriptable {
     if this.m_settings.syncWeapon && (!peer.weaponApplied || peer.weapon != peer.appliedWeapon) {
       this.ApplyWeapon(puppet, peer);
     }
-    // The game counts the stand-in as a friend, and the player will not point a weapon at
-    // a friend: the gun is raised and its shots go nowhere. That suits a session without
-    // friendly fire. With it, the game's own status effect for targets exempt from that
-    // rule goes on the stand-in.
+    // The player will not point a weapon at a friend: the gun is raised and its shots go
+    // nowhere. That suits a session without friendly fire, so the stand-in is made a friend
+    // of the player then. With friendly fire it is made neutral, and it also gets the
+    // game's own status effect for targets exempt from that rule.
     let exposed: Bool = this.m_settings.syncDamage && (system.GetSessionFlags() & CC_SET_FRIENDLY_FIRE()) != 0u;
-    if !Equals(exposed, peer.exposed) {
-      let effect: TweakDBID = t"BaseStatusEffect.IgnoreWeaponSafe";
-      let effects: ref<StatusEffectSystem> = GameInstance.GetStatusEffectSystem(system.GetGame());
-      if IsDefined(effects) {
-        if exposed {
-          effects.ApplyStatusEffect(puppet.GetEntityID(), effect);
-        } else {
-          effects.RemoveStatusEffect(puppet.GetEntityID(), effect);
-        }
-      }
+    if !peer.attitudeApplied || !Equals(exposed, peer.exposed) {
+      this.ApplyExposure(system, puppet, exposed);
+      peer.attitudeApplied = true;
       peer.exposed = exposed;
+      CCLog(CC_LOG_DEBUG(), s"combat: the player's weapon safety toward player \(peer.id) is \(exposed ? "off" : "on")");
     }
     if this.m_settings.syncHealth {
       this.ApplyHealth(system, other, puppet, peer);
+    }
+  }
+
+  // Makes a stand-in a friend of the local player, or a target the player may aim at.
+  private func ApplyExposure(system: ref<CyberCrossSystem>, puppet: ref<ScriptedPuppet>, exposed: Bool) {
+    let game: GameInstance = system.GetGame();
+    let player: ref<GameObject> = GameInstance.GetPlayerSystem(game).GetLocalPlayerControlledGameObject();
+    let own: ref<AttitudeAgent> = puppet.GetAttitudeAgent();
+    if IsDefined(player) && IsDefined(own) && IsDefined(player.GetAttitudeAgent()) {
+      let attitude: EAIAttitude = exposed ? EAIAttitude.AIA_Neutral : EAIAttitude.AIA_Friendly;
+      own.SetAttitudeTowards(player.GetAttitudeAgent(), attitude);
+      player.GetAttitudeAgent().SetAttitudeTowards(own, attitude);
+    }
+    let effect: TweakDBID = t"BaseStatusEffect.IgnoreWeaponSafe";
+    let effects: ref<StatusEffectSystem> = GameInstance.GetStatusEffectSystem(game);
+    if IsDefined(effects) {
+      if exposed {
+        effects.ApplyStatusEffect(puppet.GetEntityID(), effect);
+      } else {
+        effects.RemoveStatusEffect(puppet.GetEntityID(), effect);
+      }
     }
   }
 
@@ -343,6 +359,7 @@ public class CyberCrossCombat extends IScriptable {
     peer.deathShown = false;
     peer.deathTries = 0;
     peer.exposed = false;
+    peer.attitudeApplied = false;
     if CC_RemoteSelect(peer.id) {
       peer.weapon = CC_RemoteU64(CC_F_WEAPON());
       peer.healthPercent = CCClampPercent(CC_RemoteU32(CC_F_HEALTH()));
