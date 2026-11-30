@@ -72,6 +72,25 @@ impl Shell {
         })
     }
 
+    /// Like `with` for the functions that return a status code: no client is the documented
+    /// no-op (0), but a panic must not read as success, so it returns `CC_ERR_INTERNAL`.
+    fn with_status(&self, f: impl FnOnce(&mut Client) -> i32) -> i32 {
+        let run = catch_unwind(AssertUnwindSafe(|| match self.lock().as_mut() {
+            Some(c) => f(c),
+            None => 0,
+        }));
+        run.unwrap_or_else(|_| {
+            self.record_panic();
+            abi::ERR_INTERNAL
+        })
+    }
+
+    /// Runs `f` the way every status function does, panics included. For tests of that path.
+    #[doc(hidden)]
+    pub fn test_run_status(&self, f: impl FnOnce(&mut Client) -> i32) -> i32 {
+        self.with_status(f)
+    }
+
     /// Runs `f` the way every function does, panics included. For tests of that path.
     #[doc(hidden)]
     pub fn test_run<R: Clone>(&self, fail: R, f: impl FnOnce(&mut Client) -> R) -> R {
@@ -198,14 +217,14 @@ impl Shell {
     pub unsafe fn config_set(&self, key: *const c_char, value: *const c_char) -> i32 {
         // SAFETY: forwarded from the caller.
         let (key, value) = unsafe { (strings::read(key), strings::read(value)) };
-        self.with(0, |c| c.config_set(&key, &value))
+        self.with_status(|c| c.config_set(&key, &value))
     }
 
     // ---- session ------------------------------------------------------------------
 
     /// `cc_host`.
     pub fn host(&self) -> i32 {
-        self.with(0, Client::host)
+        self.with_status(Client::host)
     }
 
     /// `cc_join`.
@@ -216,7 +235,7 @@ impl Shell {
     pub unsafe fn join(&self, invite: *const c_char) -> i32 {
         // SAFETY: forwarded from the caller.
         let invite = unsafe { strings::read(invite) };
-        self.with(0, |c| c.join(&invite))
+        self.with_status(|c| c.join(&invite))
     }
 
     /// `cc_leave`.
@@ -392,7 +411,7 @@ impl Shell {
 
     /// `cc_send_commit`.
     pub fn send_commit(&self) -> i32 {
-        self.with(0, Client::send_commit)
+        self.with_status(Client::send_commit)
     }
 
     // ---- utilities ----------------------------------------------------------------
@@ -415,7 +434,7 @@ impl Shell {
     pub unsafe fn clipboard_set(&self, text: *const c_char) -> i32 {
         // SAFETY: forwarded from the caller.
         let text = unsafe { strings::read(text) };
-        self.with(0, |c| c.clipboard_set(&text))
+        self.with_status(|c| c.clipboard_set(&text))
     }
 
     /// `cc_log`.

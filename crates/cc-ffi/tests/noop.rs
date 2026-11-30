@@ -128,6 +128,11 @@ fn a_panic_becomes_the_failure_value_and_records_an_internal_error() {
     // `with` is what every method goes through; a panic inside it must not escape.
     assert_eq!(s.test_run(7, |_| -> i32 { panic!("boom") }), 7);
     assert_eq!(s.last_error(), abi::ERR_INTERNAL);
+    // A status function must not turn a panic into CC_OK.
+    assert_eq!(
+        s.test_run_status(|_| -> i32 { panic!("boom") }),
+        abi::ERR_INTERNAL
+    );
     // The shell still works afterwards, even though the mutex was poisoned.
     assert_eq!(s.state(), abi::STATE_OFFLINE);
     assert_eq!(s.test_run(3, |c| c.state() + 9), 9);

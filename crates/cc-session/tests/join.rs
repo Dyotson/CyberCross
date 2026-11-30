@@ -212,6 +212,67 @@ fn bad_names_are_refused() {
 }
 
 #[test]
+fn name_faults_are_answered_with_status_five_and_other_faults_with_one() {
+    let mut net = Net::with_host(12, host_config("Host"));
+    // Offsets in a Hello for "Okay" with the build "raw": the build text starts at 15.
+    let base = hello_bytes("Okay", 0x53, PATCH, 1, 1);
+    let name_at = 15 + 3 + 8 + 16;
+    assert_eq!(base[name_at], 4);
+    let status = |net: &mut Net, hello: &[u8]| {
+        let g = net.add_raw_guest(hello, 1, Link::clean(10));
+        net.run_for(secs(1));
+        net.raw(g).rejected.clone().map(|w| w.status)
+    };
+
+    let mut bad_utf8 = base.clone();
+    bad_utf8[name_at + 1] = 0xFF;
+    assert_eq!(
+        status(&mut net, &bad_utf8),
+        Some(WelcomeStatus::NameRejected)
+    );
+
+    let long = hello_bytes(&"n".repeat(24), 0x54, PATCH, 1, 1);
+    let mut too_long = long[..name_at].to_vec();
+    too_long.push(30);
+    too_long.extend_from_slice(&[b'n'; 30]);
+    too_long.extend_from_slice(&long[name_at + 1 + 24..]);
+    assert_eq!(
+        status(&mut net, &too_long),
+        Some(WelcomeStatus::NameRejected)
+    );
+
+    // A control character in the game build is not the name's fault.
+    let mut bad_build = base.clone();
+    bad_build[15] = 0x07;
+    assert_eq!(
+        status(&mut net, &bad_build),
+        Some(WelcomeStatus::WireVersion)
+    );
+
+    // A truncated Hello is not the name's fault either.
+    assert_eq!(
+        status(&mut net, &base[..name_at + 2]),
+        Some(WelcomeStatus::WireVersion)
+    );
+}
+
+#[test]
+fn a_guest_still_pending_cannot_be_kicked() {
+    let mut net = Net::with_host(13, host_config("Host"));
+    net.take_events(0);
+    let g = net.add_raw_guest(&hello_bytes("Late", 0x61, PATCH, 1, 1), 1, Link::clean(10));
+    // The slot exists as soon as the Hello is accepted, before the join is announced.
+    assert!(net.run_until_true(secs(2), |n| n.session(0).footprint().guests == 1));
+    assert_eq!(
+        net.send(0, cc_session::Outgoing::Kick { target: 2 }),
+        Err(Error::BadArgument)
+    );
+    net.run_for(secs(2));
+    assert_eq!(net.raw(g).welcome.as_ref().map(|w| w.your_id), Some(2));
+    assert!(net.session(0).footprint().guests == 1);
+}
+
+#[test]
 fn local_configuration_errors() {
     let mut cfg = guest_config("V", 1);
     cfg.name = String::new();
@@ -354,6 +415,7 @@ fn join_picture_arrives_in_the_specified_order() {
             "joined 1",
             "joined 2",
             "joined 3",
+            "joined 4",
             "equip 1 aa",
             "health 1 80",
             "look 1 77",

@@ -51,7 +51,7 @@ free first, so a freed id is reused. A guest takes a place when accepted but cou
 present only when the transport reports it connected; only then does it get the join picture
 and are the others told.
 
-Join picture, in this order: `PeerJoined` for the host and every present guest, then for each
+Join picture, in this order: `PeerJoined` for the host, every present guest and the new guest itself, then for each
 of those players, in id order, the last `Equip`, `Health`, `VehicleEnter` and `Appearance`
 held (a `VehicleExit` clears the held vehicle), then `Settings`, then `WorldTime` (unreliable)
 if the host has sent one. Everything but `WorldTime` is reliable and ordered.

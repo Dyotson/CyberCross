@@ -25,6 +25,9 @@ pub const DEFAULT_DELAY: Duration = Duration::from_millis(120);
 pub const MAX_EXTRAPOLATION: Duration = Duration::from_millis(250);
 /// A jump longer than this between consecutive samples is applied at once, in metres.
 pub const SNAP_DISTANCE: f32 = 8.0;
+/// Fastest movement a gap between samples can explain, in metres a second. A longer gap
+/// raises the distance that counts as a jump to this speed times the gap.
+pub const SNAP_SPEED: f32 = 90.0;
 /// A vehicle state older than this no longer counts as fresh.
 pub const VEHICLE_FRESH: Duration = Duration::from_secs(1);
 /// Longest delay a setting may ask for.
@@ -197,9 +200,12 @@ fn refresh_snap<S: Timed>(buf: &mut VecDeque<S>, i: usize) {
     let prev = i
         .checked_sub(1)
         .and_then(|p| buf.get(p))
-        .map(Timed::position);
+        .map(|p| (p.position(), p.u()));
     if let Some(s) = buf.get_mut(i) {
-        let jump = prev.is_some_and(|p| distance(p, s.position()) > SNAP_DISTANCE);
+        let jump = prev.is_some_and(|(p, pu)| {
+            let gap = (s.u() - pu).max(0) as f32 / 1000.0;
+            distance(p, s.position()) > SNAP_DISTANCE.max(SNAP_SPEED * gap)
+        });
         let snap = prev.is_some() && (s.teleported() || jump);
         s.set_snap(snap);
     }

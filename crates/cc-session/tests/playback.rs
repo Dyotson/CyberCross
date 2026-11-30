@@ -376,6 +376,31 @@ fn a_teleport_is_applied_at_once_and_snaps_exactly_one_frame() {
 }
 
 #[test]
+fn a_fast_car_after_a_short_gap_is_not_a_jump() {
+    // 60 m/s, one sample every 50 ms, with two samples lost: 9 m over 150 ms.
+    let mut p = playback();
+    for i in 0..40u32 {
+        if i == 20 || i == 21 {
+            continue;
+        }
+        p.push(
+            2,
+            state(
+                i * 50,
+                [i as f32 * 3.0, 0.0, 0.0],
+                [60.0, 0.0, 0.0],
+                0.0,
+                PlayerFlags::EMPTY,
+            ),
+            ms(u64::from(i) * 50),
+        );
+    }
+    let _ = p.view(2, ms(120));
+    let got = frames_with_snap(&mut p, 136, 1500);
+    assert!(got.is_empty(), "{got:?}");
+}
+
+#[test]
 fn a_jump_of_more_than_eight_metres_snaps_and_less_does_not() {
     for (jump, snaps) in [(7.5f32, false), (8.5, true)] {
         let mut p = playback();

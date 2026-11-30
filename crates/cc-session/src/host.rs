@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use cc_net::{CloseReason as NetClose, Config as NetConfig, ConnId, Endpoint, Event as NetEvent};
 use cc_net::{Path, Time, Token};
 use cc_wire::{
-    CloseReason, Decoded, Hello, Message, SettingsFlags, Welcome, WelcomeStatus, WireError,
-    WorldTime, HOST_ID, MAX_STRIKES,
+    CloseReason, Decoded, Hello, Message, SettingsFlags, Welcome, WelcomeStatus, WorldTime,
+    HOST_ID, MAX_STRIKES,
 };
 
 use crate::config::SessionConfig;
@@ -70,6 +70,29 @@ fn raw_min_wire(hello: &[u8]) -> Option<u16> {
     }
     let b = hello.get(6..8)?;
     Some(u16::from_le_bytes([*b.first()?, *b.get(1)?]))
+}
+
+/// Section 7.1: true when the `Hello` fails to decode only because of its name (invalid
+/// UTF-8, too long, or breaking the text rules). Replaces the name with a valid one and
+/// decodes again; every other fault stays a wire-version refusal.
+fn name_alone_is_bad(hello: &[u8]) -> bool {
+    // magic 4, wire 2, min 2, mod_version 3, platform 1, game_patch 2, then game_build.
+    let Some(&build_len) = hello.get(14) else {
+        return false;
+    };
+    // game_build bytes, caps 8, install_id 16, then the name's length byte.
+    let name_at = 15 + usize::from(build_len) + 8 + 16;
+    let Some(&name_len) = hello.get(name_at) else {
+        return false;
+    };
+    let after = name_at + 1 + usize::from(name_len);
+    let (Some(head), Some(tail)) = (hello.get(..name_at), hello.get(after..)) else {
+        return false;
+    };
+    let mut fixed = head.to_vec();
+    fixed.extend_from_slice(&[1, b'a']);
+    fixed.extend_from_slice(tail);
+    Hello::decode(&fixed).is_ok()
 }
 
 #[derive(Debug)]
@@ -241,7 +264,7 @@ impl Host {
             .ok_or(WelcomeStatus::WireVersion)?;
         let h = match decoded {
             Ok(h) => h,
-            Err(WireError::Text(_)) => return Err(WelcomeStatus::NameRejected),
+            Err(_) if name_alone_is_bad(hello) => return Err(WelcomeStatus::NameRejected),
             Err(_) => return Err(WelcomeStatus::WireVersion),
         };
         if self.cfg.game_patch != 0 && h.game_patch != 0 && h.game_patch != self.cfg.game_patch {
@@ -341,7 +364,12 @@ impl Host {
                 .filter(|(other, _)| *other != id)
                 .map(|(other, g)| (other, g.rec.clone(), g.held.clone())),
         );
-        let mut picture: Vec<Message> = roster.iter().map(|(i, r, _)| r.joined(*i)).collect();
+        // Section 7.5: a PeerJoined for every player including the new guest, in id order.
+        let mut joined: Vec<(u8, Message)> =
+            roster.iter().map(|(i, r, _)| (*i, r.joined(*i))).collect();
+        joined.push((id, rec.joined(id)));
+        joined.sort_by_key(|(i, _)| *i);
+        let mut picture: Vec<Message> = joined.into_iter().map(|(_, m)| m).collect();
         for (i, _, held) in &roster {
             picture.extend(held.messages(*i));
         }
@@ -502,7 +530,7 @@ impl Host {
         let slot = self
             .guests
             .get_mut(&target)
-            .filter(|g| g.phase != Phase::Leaving)
+            .filter(|g| g.phase == Phase::Active)
             .ok_or(Error::BadArgument)?;
         slot.phase = Phase::Leaving;
         let (conn, install_id) = (slot.conn, slot.install_id);
