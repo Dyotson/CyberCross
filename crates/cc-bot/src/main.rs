@@ -89,9 +89,14 @@ fn run(o: &Options) -> ExitCode {
 /// guessable and an existing entry of that name is never reused, so nobody can plant a
 /// directory or a link there beforehand.
 fn private_temp_dir(base: &std::path::Path) -> std::io::Result<PathBuf> {
-    let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let builder = {
+        let mut builder = std::fs::DirBuilder::new();
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+    };
+    #[cfg(not(unix))]
+    let builder = std::fs::DirBuilder::new();
     let mut last = std::io::Error::other("no free name");
     for attempt in 0..64u32 {
         let nanos = std::time::SystemTime::now()

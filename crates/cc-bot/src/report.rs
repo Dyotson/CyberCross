@@ -161,15 +161,21 @@ pub fn status(c: &Client) -> String {
             }
         })
         .collect();
-    let mut s = format!(
-        "status: {} | ping {} ms | path {} | players {} | in {} B/s out {} B/s",
-        state_name(c.state()),
-        c.stat_u32(abi::STAT_PING_MS),
-        path_name(c.stat_u32(abi::STAT_PATH)),
+    let mut s = format!("status: {}", state_name(c.state()));
+    // The ping and the path are a guest's view of its host; a host has neither.
+    if c.local_id() != 1 {
+        s.push_str(&format!(
+            " | ping {} ms | path {}",
+            c.stat_u32(abi::STAT_PING_MS),
+            path_name(c.stat_u32(abi::STAT_PATH)),
+        ));
+    }
+    s.push_str(&format!(
+        " | players {} | in {} B/s out {} B/s",
         c.stat_u32(abi::STAT_PLAYERS),
         c.stat_u32(abi::STAT_BYTES_IN),
         c.stat_u32(abi::STAT_BYTES_OUT),
-    );
+    ));
     if c.local_id() == 1 && c.stat_u32(abi::STAT_HUB_OK) == 1 {
         s.push_str(" | hub ok");
     }
