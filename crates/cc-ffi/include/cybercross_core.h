@@ -15,7 +15,9 @@
  *  - No function blocks on the network. No function panics or throws across this
  *    boundary; on an internal fault it returns its failure value and records
  *    CC_ERR_INTERNAL.
- *  - Before cc_init succeeds, every other function is a harmless no-op returning 0.
+ *  - Before cc_init succeeds, every other function is a harmless no-op returning 0 and
+ *    writing an empty string. cc_abi_version, cc_version and cc_error_text need no state
+ *    and always work.
  */
 #ifndef CYBERCROSS_CORE_H
 #define CYBERCROSS_CORE_H
@@ -44,13 +46,13 @@ extern "C" {
 
 /* Result and error codes. */
 #define CC_OK 0
-#define CC_ERR_NOT_INIT 1
+#define CC_ERR_NOT_INIT 1     /* the core is not started, or there is no session to act on */
 #define CC_ERR_BAD_INVITE 2
 #define CC_ERR_BAD_NAME 3
 #define CC_ERR_BUSY 4         /* already hosting, joining or joined */
 #define CC_ERR_SOCKET 5       /* could not open or bind a UDP socket */
 #define CC_ERR_NO_HUB 6       /* the invite or the configuration names no hub or address */
-#define CC_ERR_HUB_UNREACHABLE 7
+#define CC_ERR_HUB_UNREACHABLE 7 /* the hub, or a host address in the invite, does not resolve or answer */
 #define CC_ERR_ROOM_NOT_FOUND 8
 #define CC_ERR_TIMEOUT 9      /* the host did not answer */
 #define CC_ERR_WIRE_VERSION 10
@@ -87,7 +89,7 @@ extern "C" {
 #define CC_F_BODY 50u     /* u32, 0 unknown, 1 masculine, 2 feminine */
 #define CC_F_AGE_MS 51u   /* u32, milliseconds since the last state arrived */
 #define CC_F_HAS_STATE 52u /* u32, 1 once at least one state has arrived */
-#define CC_F_SNAP 53u     /* u32, 1 if the position jumped this frame and must not be smoothed */
+#define CC_F_SNAP 53u     /* u32, 1 if the player or the vehicle jumped this frame, or this is the first frame with state: place it, do not smooth */
 #define CC_F_HEALTH_STATE 54u /* u32, 0 alive, 1 downed, 2 dead */
 #define CC_F_RECORD 56u   /* u64, requested character record, 0 for default */
 #define CC_F_NAME 64u     /* string */
@@ -126,6 +128,9 @@ extern "C" {
 #define CC_PF_IN_SCENE 0x1000u
 #define CC_PF_TELEPORTED 0x2000u /* set it in one committed frame; the core carries it in the next state it sends */
 
+/* Equipment slots, for CC_OUT_EQUIP and CC_EV_EQUIP. Other values are reserved. */
+#define CC_SLOT_WEAPON 0u /* the weapon in hand; item 0 means holstered */
+
 /* CC_F_MOVE values. */
 #define CC_MOVE_IDLE 0u
 #define CC_MOVE_WALK 1u
@@ -143,12 +148,12 @@ extern "C" {
 #define CC_EV_PEER_LEFT 3     /* u32[0] id, u32[1] reason, str name */
 #define CC_EV_CHAT 4          /* u32[0] from, str text */
 #define CC_EV_EQUIP 5         /* u32[0] id, u32[1] slot, u64[0] item */
-#define CC_EV_FIRE 6          /* u32[0] id, u32[1] flags, u64[0] weapon, f32[0..2] origin, f32[3..5] target */
+#define CC_EV_FIRE 6          /* u32[0] id, u32[1] flags (none defined, 0), u64[0] weapon, f32[0..2] origin, f32[3..5] target */
 #define CC_EV_HIT 7           /* the local player was hit: u32[0] from, u32[1] flags, f32[0] damage */
 #define CC_EV_HEALTH 8        /* u32[0] id, u32[1] percent, u32[2] state */
 #define CC_EV_VEHICLE_ENTER 9 /* u32[0] id, u32[1] seat, u64[0] record */
 #define CC_EV_VEHICLE_EXIT 10 /* u32[0] id */
-#define CC_EV_WORLD_TIME 11   /* u32[0] game seconds, corrected for transit time; u64[0] weather */
+#define CC_EV_WORLD_TIME 11   /* u32[0] the host's game time in seconds; u64[0] weather */
 #define CC_EV_SETTINGS 12     /* u32[0] flags */
 #define CC_EV_MARKER 13       /* u32[0] from, u32[1] kind, f32[0..2] position */
 #define CC_EV_APPEARANCE 14   /* u32[0] id, u32[1] body, u64[0] record */
@@ -157,7 +162,7 @@ extern "C" {
 /* Messages built with cc_send_begin .. cc_send_commit. */
 #define CC_OUT_CHAT 1           /* str text */
 #define CC_OUT_EQUIP 2          /* u32[0] slot, u64[0] item */
-#define CC_OUT_FIRE 3           /* u32[0] flags, u64[0] weapon, f32[0..2] origin, f32[3..5] target */
+#define CC_OUT_FIRE 3           /* u32[0] flags (none defined, send 0), u64[0] weapon, f32[0..2] origin, f32[3..5] target */
 #define CC_OUT_HIT 4            /* u32[0] target id, u32[1] flags, f32[0] damage */
 #define CC_OUT_HEALTH 5         /* u32[0] percent, u32[1] state */
 #define CC_OUT_VEHICLE_ENTER 6  /* u32[0] seat, u64[0] record */
@@ -178,7 +183,7 @@ extern "C" {
 #define CC_STAT_PLAYERS 3u      /* players in the session including the local one */
 #define CC_STAT_BYTES_IN 4u     /* bytes per second, averaged */
 #define CC_STAT_BYTES_OUT 5u
-#define CC_STAT_HUB_OK 6u       /* host: 1 while the hub registration is alive */
+#define CC_STAT_HUB_OK 6u       /* 1 while the link to the hub is alive (host: the registration; guest: the join) */
 
 /* Limits on the slot indexes above. */
 #define CC_SLOTS_U32 4u
@@ -206,15 +211,18 @@ void cc_shutdown(void);
 /* Keys: "name" (player name), "hub" (default hub as host[:port], may be empty),
  * "port" (UDP port to listen on, 0 for any), "body" (0, 1 or 2), "record" (decimal
  * TweakDB id, 0 for default), "settings" (decimal CC_SET_* flags a hosted session starts
- * with, default 2). Values persist in cybercross.cfg. */
+ * with, default 2), "log_level" (error, warn, info or debug). Values persist in
+ * cybercross.cfg, a text file of "key = value" lines that can also be edited by hand
+ * while the game is closed. */
 uint32_t cc_config_get(const char* key, char* buf, uint32_t cap);
 int32_t cc_config_set(const char* key, const char* value);
 
 /* ---- Session ------------------------------------------------------------------ */
 
 /* Starts hosting with the current configuration. On CC_OK the state is
- * CC_STATE_CONNECTING at once and the invite is available from cc_invite; the state
- * moves to CC_STATE_HOSTING when the socket is up. */
+ * CC_STATE_CONNECTING at once and the invite is available from cc_invite. The state
+ * moves to CC_STATE_HOSTING, with a CC_EV_STATE event, in the first cc_frame after the
+ * socket is up. */
 int32_t cc_host(void);
 
 /* Starts joining the session named by an invite. On CC_OK the state is
@@ -239,7 +247,9 @@ uint32_t cc_stat_u32(uint32_t which);
 
 /* Call once per rendered frame while a session is active. Takes the latest network
  * results, advances the playback of remote players to this frame, and returns the
- * number of events waiting in cc_event_next. dt is the frame time in seconds.
+ * number of events waiting in cc_event_next. dt is the frame time in seconds; it is
+ * informational, because playback follows real time and remote players keep moving
+ * while the local game is paused.
  * Events only become visible through this call, and cc_host / cc_join discard the
  * events of an earlier session. */
 uint32_t cc_frame(float dt);

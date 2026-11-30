@@ -16,5 +16,11 @@ cc-hub.workspace = true
 getrandom.workspace = true
 log.workspace = true
 
+# The system clipboard is only wired up where the game runs natively or under Wine: the
+# Windows build of the game (also under Proton) and the macOS port. Elsewhere a stub is used,
+# so the Linux build and its tests have no GUI dependencies. The image features stay off.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+arboard = { version = "3.6", default-features = false }
+
 [lints]
 workspace = true

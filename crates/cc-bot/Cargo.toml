@@ -10,8 +10,10 @@ authors.workspace = true
 
 [dependencies]
 cc-runtime.workspace = true
-cc-wire.workspace = true
-log.workspace = true
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "cc-bot"
+path = "src/main.rs"

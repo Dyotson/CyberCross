@@ -1,0 +1,5 @@
+# The Windows build of the core links the C runtime statically, like the plugin, so the
+# mod adds no Visual C++ redistributable requirement of its own (this matters under Proton,
+# where the prefix often carries an old one).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
