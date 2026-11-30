@@ -22,6 +22,10 @@ jobs:
   core:
     name: Core (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        # The same shell everywhere, so the steps read their variables the same way.
+        shell: bash
     strategy:
       fail-fast: false
       matrix:

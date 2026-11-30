@@ -1,0 +1,6 @@
+# Text files are stored and checked out with LF on every system. The shell installer is
+# shipped inside the Windows archive for Linux players and must not get CRLF there.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
