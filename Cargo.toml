@@ -1,0 +1,45 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/cc-wire",
+    "crates/cc-net",
+    "crates/cc-session",
+    "crates/cc-runtime",
+    "crates/cc-ffi",
+    "crates/cc-hub",
+    "crates/cc-bot",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/Dyotson/CyberCross"
+authors = ["Dyotson", "CyberCross contributors"]
+
+[workspace.dependencies]
+cc-wire = { path = "crates/cc-wire" }
+cc-net = { path = "crates/cc-net" }
+cc-session = { path = "crates/cc-session" }
+cc-runtime = { path = "crates/cc-runtime" }
+cc-hub = { path = "crates/cc-hub" }
+
+snow = { version = "0.10", default-features = false, features = ["default-resolver", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
+blake2 = "0.10"
+getrandom = "0.2"
+log = "0.4"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+debug = "line-tables-only"

@@ -124,7 +124,7 @@ extern "C" {
 #define CC_PF_IN_COMBAT 0x0400u
 #define CC_PF_IN_MENU 0x0800u
 #define CC_PF_IN_SCENE 0x1000u
-#define CC_PF_TELEPORTED 0x2000u
+#define CC_PF_TELEPORTED 0x2000u /* set it in one committed frame; the core carries it in the next state it sends */
 
 /* CC_F_MOVE values. */
 #define CC_MOVE_IDLE 0u
@@ -139,7 +139,7 @@ extern "C" {
 /* Events returned by cc_event_next. Slots are read with cc_event_u32/u64/f32/str. */
 #define CC_EV_NONE 0
 #define CC_EV_STATE 1         /* u32[0] new CC_STATE_*, u32[1] error code */
-#define CC_EV_PEER_JOINED 2   /* u32[0] id, u32[1] platform, u32[2] body, u64[0] record, str name */
+#define CC_EV_PEER_JOINED 2   /* u32[0] id, u32[1] platform, u32[2] body, u32[3] 1 if already present when the local player joined, u64[0] record, str name. Never raised for the local player. */
 #define CC_EV_PEER_LEFT 3     /* u32[0] id, u32[1] reason, str name */
 #define CC_EV_CHAT 4          /* u32[0] from, str text */
 #define CC_EV_EQUIP 5         /* u32[0] id, u32[1] slot, u64[0] item */
@@ -205,18 +205,20 @@ void cc_shutdown(void);
 
 /* Keys: "name" (player name), "hub" (default hub as host[:port], may be empty),
  * "port" (UDP port to listen on, 0 for any), "body" (0, 1 or 2), "record" (decimal
- * TweakDB id, 0 for default). Values persist in cybercross.cfg. */
+ * TweakDB id, 0 for default), "settings" (decimal CC_SET_* flags a hosted session starts
+ * with, default 2). Values persist in cybercross.cfg. */
 uint32_t cc_config_get(const char* key, char* buf, uint32_t cap);
 int32_t cc_config_set(const char* key, const char* value);
 
 /* ---- Session ------------------------------------------------------------------ */
 
-/* Starts hosting with the current configuration. The invite is available at once from
- * cc_invite; the state moves to CC_STATE_HOSTING when the socket is up. */
+/* Starts hosting with the current configuration. On CC_OK the state is
+ * CC_STATE_CONNECTING at once and the invite is available from cc_invite; the state
+ * moves to CC_STATE_HOSTING when the socket is up. */
 int32_t cc_host(void);
 
-/* Starts joining the session named by an invite. Progress and failure arrive as
- * CC_EV_STATE events. */
+/* Starts joining the session named by an invite. On CC_OK the state is
+ * CC_STATE_CONNECTING at once. Progress and failure arrive as CC_EV_STATE events. */
 int32_t cc_join(const char* invite);
 
 /* Leaves or closes the current session. */
@@ -237,7 +239,9 @@ uint32_t cc_stat_u32(uint32_t which);
 
 /* Call once per rendered frame while a session is active. Takes the latest network
  * results, advances the playback of remote players to this frame, and returns the
- * number of events waiting in cc_event_next. dt is the frame time in seconds. */
+ * number of events waiting in cc_event_next. dt is the frame time in seconds.
+ * Events only become visible through this call, and cc_host / cc_join discard the
+ * events of an earlier session. */
 uint32_t cc_frame(float dt);
 
 /* ---- Local player ------------------------------------------------------------- */

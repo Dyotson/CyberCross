@@ -1,0 +1,17 @@
+[package]
+name = "cc-bot"
+description = "Headless CyberCross client for testing sessions without the game."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+cc-runtime.workspace = true
+cc-wire.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

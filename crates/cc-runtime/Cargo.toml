@@ -1,0 +1,20 @@
+[package]
+name = "cc-runtime"
+description = "CyberCross runtime: UDP sockets, the network thread and the frame-facing client API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+cc-wire.workspace = true
+cc-net.workspace = true
+cc-session.workspace = true
+cc-hub.workspace = true
+getrandom.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

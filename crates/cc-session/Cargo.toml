@@ -1,0 +1,17 @@
+[package]
+name = "cc-session"
+description = "CyberCross session logic: host and guest state machines, replication and interpolation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+cc-wire.workspace = true
+cc-net.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true
