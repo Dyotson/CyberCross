@@ -7,7 +7,7 @@ Full guide: docs/INSTALL.md in the project repository
 
 You need Cyberpunk 2077 2.5.0 (Steam) and the community macOS port of RED4ext
 (https://github.com/codeman101/RED4ext-macos), which also needs redscript 0.5.32
-or newer (engine/tools/scc). Codeware is optional; the port ships one.
+(engine/tools/scc). The port ships its own Codeware, which CyberCross uses.
 
 Install
 -------

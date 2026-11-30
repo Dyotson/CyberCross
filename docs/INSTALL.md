@@ -1,9 +1,10 @@
 # Installing CyberCross
 
 > **Status: pre-release.** The networking core is implemented and tested without the game.
-> The plugin and scripts compile, but have not been confirmed in a running game on any
-> platform yet, and no release has been published. Expect things not to work, and say so
-> in an issue when they do not (see [TESTING.md](TESTING.md) for what to attach).
+> The mod has been run in the game on Linux under Proton only, with the headless player and
+> with two real games (see [TESTING.md](TESTING.md)). Windows and macOS have not been tried,
+> and no release has been published. Expect things not to work, and say so in an issue
+> when they do (see [TESTING.md](TESTING.md) for what to attach).
 
 ## Requirements
 
@@ -11,15 +12,25 @@
   files.
 - A plugin loader that matches your platform:
   - Windows and Linux: [RED4ext](https://github.com/wopss/RED4ext/releases) **1.31.0 or
-    newer** (the first release for patch 2.5).
+    newer** (the first release for patch 2.5); 1.31.1 is the version tested.
   - macOS: the community port,
     [RED4ext-macos](https://github.com/codeman101/RED4ext-macos) (Apple silicon, macOS 15.5
     or newer, game 2.5.0 exactly).
 - [redscript](https://github.com/jac3km4/redscript/releases) for the script compiler
-  (`engine/tools/scc.exe`, or `engine/tools/scc` on macOS, redscript 0.5.32 or newer).
-- Optional: [Codeware](https://github.com/psiberx/cp2077-codeware/releases) 1.21 or newer.
-  With it CyberCross spawns other players through Codeware; without it, through the
-  game's own spawn system. The macOS port ships a Codeware build.
+  (`engine/tools/scc.exe`, or `engine/tools/scc` on macOS). **Install redscript 0.5.32.**
+  redscript 1.0.2 only works without Codeware.
+- [Codeware](https://github.com/psiberx/cp2077-codeware/releases) 1.21 or newer, strongly
+  recommended. With it CyberCross spawns other players through Codeware: a stand-in appears
+  about a tenth of a second after it is asked for and is gone at once when its player
+  leaves. Without it the mod uses the game's own spawn system, which works but can answer
+  late (requests were seen to go unanswered for about 25 seconds in total) and leaves a
+  stand-in standing where it was after its player has left (nothing was found that removes
+  it). The mod says so once per game start. The
+  macOS port ships a Codeware build.
+- **Recommended setup: RED4ext 1.31.1, redscript 0.5.32 and Codeware 1.21.6.** Codeware
+  1.21.6 does not compile under redscript 1.0.2 (the compiler stops on an error in
+  Codeware's own scripts), so an install with Codeware needs redscript 0.5.32. The setups
+  tested are this one and redscript 1.0.2 without Codeware.
 - Every player needs the same CyberCross version. Players on different platforms can
   play together; the Linux build is the Windows build.
 
@@ -94,17 +105,27 @@ you have to repeat the port's install step.
 Everyone plays in their own save. One player hosts, up to seven join.
 
 1. The host loads a save, opens the pause menu and chooses "Co-op: host a session". The
-   invite is copied to the clipboard ("Co-op: copy invite" copies it again). An invite
-   looks like `K7Q4M-X2PD9-HTRVA-3NWB8`, optionally followed by `@hub` or `#address` (see
+   invite is copied to the clipboard and a notice says so ("Co-op: copy invite" copies it
+   again). An invite looks like `K7Q4M-X2PD9-HTRVA-3NWB8`, optionally followed by `@hub` or `#address` (see
    [PROTOCOL.md](PROTOCOL.md), section 3). Send it to your friends.
 2. A guest copies the invite, loads a save, opens the pause menu and chooses "Co-op: join
-   from clipboard". "Co-op: go to host" teleports a guest next to the host. "Co-op: leave
-   session" ends it.
+   from clipboard". "Co-op: go to host" moves a guest next to the host.
 
-The first line of the entries shows the state (connecting, hosting, joined, the player
-count and the ping) or the last problem. The main menu has the same two entries with
-"once a save is loaded": choose one, then continue your save, and the session starts a
-few seconds after you spawn. `mod/README.md` describes every entry.
+The menus have room for only a few lines, so each line is a state and an action at once
+and changes while the menu stays open:
+
+| Where | Lines |
+| --- | --- |
+| Pause menu, offline | "Co-op: host a session", "Co-op: join from clipboard" |
+| Pause menu, connecting | "Co-op: cancel connecting" |
+| Pause menu, hosting | "Co-op: copy invite (N/8)", "Co-op: leave session", "Co-op: friendly fire off" (or on; choosing it switches it). N is the number of players. |
+| Pause menu, joined | "Co-op: go to host", "Co-op: leave (N/8, P ms)". P is the ping. |
+| Main menu | One line, "Co-op: off". Choosing it steps to "Co-op: host on load", then "Co-op: join on load", then back to off. |
+
+In the main menu, arm host or join, then continue your save: the session starts a few
+seconds after the save has loaded, never in the main menu's own world. Joining reads the
+invite from the clipboard; when it holds none the line reads "Co-op: no invite copied".
+`mod/README.md` describes every entry.
 
 **Settings.** `red4ext/plugins/CyberCross/cybercross.cfg` is created on the first run. It
 is a text file of `key = value` lines; edit it while the game is closed.
@@ -166,4 +187,4 @@ else is touched: the scripts live inside the folder and nothing is written to sa
 | macOS: the loader refuses the libraries | They lost their signature. Extract again without rewriting files, or run `codesign -f -s - <file>` on both libraries. |
 | After a game update nothing loads | Wait for the loader to support the new patch; CyberCross follows it. |
 | Guests cannot connect | Check the invite suffix, that the hub or the forwarded UDP port is reachable from outside, and that everyone runs the same CyberCross version. Try both players on one LAN first. |
-| The other player's character does not appear | Check `cybercross.log` on both sides for the peer joining; the character is a stand-in NPC and appears only within range of the other player. |
+| The other player's character does not appear | Check `cybercross.log` on both sides for the peer joining; the character is a stand-in NPC and appears only within range of the other player. Without Codeware it can also appear late (requests were seen to go unanswered for about 25 seconds in total). |

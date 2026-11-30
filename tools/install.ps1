@@ -208,9 +208,10 @@ if (Test-Path -LiteralPath (Join-Path $game "engine\tools\scc.exe")) {
     Report-Missing "redscript (engine\tools\scc.exe)" "https://github.com/jac3km4/redscript/releases"
 }
 if (Test-Path -LiteralPath (Join-Path $game "red4ext\plugins\Codeware\Codeware.dll")) {
-    Write-Output "  ok       Codeware (optional)"
+    Write-Output "  ok       Codeware"
 } else {
-    Write-Output "  absent   Codeware (optional; without it CyberCross uses the vanilla spawner)"
+    Write-Output "  absent   Codeware (recommended; without it other players may appear late"
+    Write-Output "           and stay behind after they leave)"
     Write-Output "           https://github.com/psiberx/cp2077-codeware/releases"
 }
 

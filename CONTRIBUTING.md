@@ -46,6 +46,29 @@ Scripts: `tools/check-scripts.sh` (needs a game install; see
 [docs/BUILDING.md](docs/BUILDING.md)). Installers: run `tools/install.sh --dry-run`
 against a throwaway folder tree before changing it.
 
+## Script rules
+
+These come from the first runs in the game; `mod/README.md` has the details.
+
+- No script class of the mod extends another script class of the mod that is defined in a
+  different file. redscript 1.0.2 sometimes writes a class into the compiled scripts twice,
+  the first copy without method bodies, and the game runs the empty copy, so a part of the
+  mod silently does nothing. The parts the session system drives are plain classes that it
+  calls one by one.
+- Run `tools/check-scripts.sh` after every change to the scripts. It compiles several times
+  (`CHECK_ROUNDS`, default 8) and fails if any class of the mod is defined twice. One clean
+  compilation proves nothing.
+- Every change must compile with redscript 1.0.2 and with 0.5.32, and with Codeware under
+  0.5.32 (`tools/check-scripts.sh <Codeware Scripts folder>`); Codeware 1.21.6 does not
+  compile under 1.0.2. redscript 0.5.32 has no `!=` for `Bool` (use `!Equals(a, b)`) and no
+  `continue`.
+- Nothing the game saves: no `persistent` field, no fact, and no map pin placed at a
+  position (the game writes those into its saves). Markers ride on the stand-in characters,
+  which are not saved.
+- Do not ask for `DelaySystem.DelayCallbackNextFrame` from inside another next-frame
+  callback; it never fires in game 2.5. The delay system also stands still while the pause
+  menu is open.
+
 ## The wire protocol
 
 [docs/PROTOCOL.md](docs/PROTOCOL.md) is the specification. A change to what goes on the

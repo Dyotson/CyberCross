@@ -8,18 +8,43 @@ in the same session.
 
 ## Status
 
-Early development. **Nothing has been confirmed in a running game yet.**
+Early development. First tests in a running game were made on **Linux under Proton**, on
+game patch 2.5, with the headless player `cc-bot` and also with two real games on one
+machine.
 
-- The networking core is complete for a first version and covered by automated tests on
-  Linux, Windows and macOS: invites, encrypted sessions, the hub, direct connections and
-  the playback of other players. A headless player (`cc-bot`) joins and hosts real
-  sessions without the game.
-- The game plugin builds for Windows and macOS from one source tree, and its bridge is
-  tested against the real core.
-- The scripts (session, menus, other players, weapons, damage, markers) compile against
-  the game's 2.5 scripts. What they do inside the game is untested.
+Confirmed there:
 
-`docs/ROADMAP.md` tracks each feature, and `docs/TESTING.md` says how to help test.
+- The plugin loads, the core starts and the scripts compile without warnings.
+- Hosting and joining work in both directions with `cc-bot`, and between two real games
+  joined through the clipboard. The other player appears as a stand-in character that
+  follows that player's movement.
+- The menu entries, "go to host", the friendly fire switch, the marker on each stand-in
+  character, and the host's time of day (seen arriving at the headless player).
+- A weapon drawn in one game appears in the stand-in's hand in the other game. Shots are
+  relayed and the other game plays them on the stand-in (seen in the logs of both sides).
+  A stand-in stays calm under fire.
+- Leaving removes the stand-in characters when Codeware is installed. Without Codeware the
+  game's own spawner is used: it works, but a stand-in can appear late and can stay behind
+  after its player leaves. Codeware is strongly recommended.
+- A save made during a session carries no marker and no character.
+- Friendly fire between two real games: a melee hit and a rifle hit on a stand-in were each
+  relayed with their damage and applied in the other game, whose health dropped by that
+  amount. The victim stays on its feet. Switching between three weapons was mirrored on the
+  stand-in each time, and the muzzle flash of a shot was seen on the shooter's stand-in.
+  Smart weapons were not seen to lock on a stand-in; that is open.
+
+Not tested yet: Windows, macOS, NAT hole punching and the hub across real networks, the
+PowerShell installer, the clipboard on Windows and macOS, vehicles, the time of day applied
+in a guest game, a hit that kills, the downed and dead states on both sides, health shown on
+a stand-in, and friendly fire switched off.
+
+The networking core is covered by automated tests on Linux, Windows and macOS: invites,
+encrypted sessions, the hub, direct connections and the playback of other players. The game
+plugin builds for Windows and macOS from one source tree, and its bridge is tested against
+the real core.
+
+`docs/ROADMAP.md` tracks each feature, and `docs/TESTING.md` says what was tested and how to
+help.
 
 ## The idea
 

@@ -5,8 +5,9 @@ Pre-release software. It has not been confirmed in a running game yet.
 Full guide: docs/INSTALL.md in the project repository
 (https://github.com/Dyotson/CyberCross).
 
-You need Cyberpunk 2077 patch 2.5 (Steam), RED4ext 1.31 or newer and redscript.
-Codeware is optional.
+You need Cyberpunk 2077 patch 2.5 (Steam), RED4ext 1.31 or newer and redscript
+0.5.32. Codeware is recommended: without it other players may appear late and
+stay behind after they leave. (redscript 1.0.2 cannot compile Codeware 1.21.6.)
 
 Install on Windows
 ------------------
