@@ -8,16 +8,19 @@ pub(crate) const KIND_DATA: u8 = 0x12;
 
 /// `[kind][wire_version:2][init_conn:4]`.
 pub(crate) const HS_INIT_HEADER: usize = 7;
-/// `[kind][init_conn:4][resp_conn:4]`.
-pub(crate) const HS_RESP_HEADER: usize = 9;
+/// `[kind][init_conn:4]`; `resp_conn` travels inside the encrypted payload.
+pub(crate) const HS_RESP_HEADER: usize = 5;
+/// `resp_conn` at the start of the decrypted `HS_RESP` payload.
+pub(crate) const RESP_CONN_LEN: usize = 4;
 /// Ephemeral public key that opens every Noise message.
 pub(crate) const NOISE_EPHEMERAL: usize = 32;
 /// Authentication tag of ChaCha20-Poly1305.
 pub(crate) const TAG_LEN: usize = 16;
 /// Shortest valid `HS_INIT`: header, ephemeral key and the tag over an empty payload.
 pub(crate) const HS_INIT_MIN: usize = HS_INIT_HEADER + NOISE_EPHEMERAL + TAG_LEN;
-/// Shortest valid `HS_RESP`.
-pub(crate) const HS_RESP_MIN: usize = HS_RESP_HEADER + NOISE_EPHEMERAL + TAG_LEN;
+/// Shortest valid `HS_RESP`: header, ephemeral key and the tag over a payload that holds
+/// `resp_conn`.
+pub(crate) const HS_RESP_MIN: usize = HS_RESP_HEADER + NOISE_EPHEMERAL + RESP_CONN_LEN + TAG_LEN;
 
 /// `[kind][dst_conn:4][counter:8]`, also the associated data.
 pub(crate) const DATA_HEADER: usize = 13;

@@ -32,6 +32,12 @@ impl PathSet {
         }
     }
 
+    /// Whether no path is known at all (a host connection before the guest's first
+    /// authenticated packet).
+    pub(crate) fn is_empty(&self) -> bool {
+        self.infos.is_empty()
+    }
+
     /// The path used for sending, if one is currently trusted.
     pub(crate) fn active(&self) -> Option<Path> {
         self.active

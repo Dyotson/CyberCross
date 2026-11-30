@@ -400,7 +400,7 @@ fn guest_ignores_forged_replies_and_still_completes() {
     let init = s.net.eps[g].poll_transmit(s.net.now).unwrap();
     let id = [init.data[3], init.data[4], init.data[5], init.data[6]];
     for round in 0..200u8 {
-        let mut forged = vec![0x11, id[0], id[1], id[2], id[3], 7, 0, 0, 0];
+        let mut forged = vec![0x11, id[0], id[1], id[2], id[3]];
         forged.extend((0..60).map(|k| k ^ round));
         s.net.inject(g, host_path(s.host), &forged);
     }
@@ -599,4 +599,245 @@ fn a_copied_response_from_a_foreign_address_does_not_pick_the_guest_path() {
     }
     let conn = conn.expect("the reply is genuine, so the guest connects");
     assert_eq!(guest.stats(conn).unwrap().path, None);
+}
+
+fn guest_endpoint() -> Endpoint {
+    let mut cfg = config();
+    cfg.listen = false;
+    Endpoint::new(cfg)
+}
+
+#[test]
+fn an_init_with_an_altered_connection_id_is_dropped_without_a_trace() {
+    let mut guest = guest_endpoint();
+    let mut host = Endpoint::new(config());
+    let (gp, hp) = (guest_addr(0), host_path(0));
+    let init = first_init(&mut guest, ms(0), hp);
+
+    // Header bytes 3..7 are init_conn: every single-bit change must fail to open.
+    for byte in 3..7 {
+        for bit in 0..8 {
+            let mut forged = init.data.clone();
+            forged[byte] ^= 1 << bit;
+            host.handle_datagram(ms(1), Path::Direct(addr(66, 6)), &forged);
+            assert!(
+                host.poll_event().is_none(),
+                "no event, byte {byte} bit {bit}"
+            );
+            assert!(host.poll_transmit(ms(1)).is_none(), "no reply");
+            assert_eq!(host.pending_handshakes(), 0);
+        }
+    }
+
+    // Nothing was recorded as seen, so the genuine packet is not taken for a replay.
+    host.handle_datagram(ms(2), gp, &init.data);
+    let Some(Event::Incoming { token, hello, .. }) = host.poll_event() else {
+        panic!("the genuine HS_INIT must be accepted")
+    };
+    assert_eq!(hello, HELLO);
+    host.accept(ms(3), token, WELCOME).unwrap();
+    let resp = host.poll_transmit(ms(3)).expect("HS_RESP");
+    assert_eq!(resp.path, gp);
+    guest.handle_datagram(ms(4), resp.path, &resp.data);
+    assert!(matches!(guest.poll_event(), Some(Event::Connected { .. })));
+}
+
+#[test]
+fn no_single_bit_flip_of_a_response_changes_its_meaning() {
+    for refuse in [false, true] {
+        let mut cfg = config();
+        cfg.listen = false;
+        // Forged replies are rationed, so the flips below are spread over time.
+        cfg.handshake_timeout = secs(3600);
+        let mut guest = Endpoint::new(cfg);
+        let mut host = Endpoint::new(config());
+        let (gp, hp) = (guest_addr(0), host_path(0));
+        let init = first_init(&mut guest, ms(0), hp);
+        host.handle_datagram(ms(1), gp, &init.data);
+        let Some(Event::Incoming { token, .. }) = host.poll_event() else {
+            panic!()
+        };
+        if refuse {
+            host.reject(ms(2), token, b"\x04").unwrap();
+        } else {
+            host.accept(ms(2), token, WELCOME).unwrap();
+        }
+        let resp = host.poll_transmit(ms(2)).expect("HS_RESP");
+        let mut now = ms(3);
+        for byte in 0..resp.data.len() {
+            for bit in 0..8 {
+                let mut forged = resp.data.clone();
+                forged[byte] ^= 1 << bit;
+                now += ms(30);
+                guest.handle_datagram(now, resp.path, &forged);
+                assert!(
+                    guest.poll_event().is_none(),
+                    "refuse {refuse}: byte {byte} bit {bit} changed the outcome"
+                );
+            }
+        }
+        // The genuine reply still completes the handshake.
+        now += ms(30);
+        guest.handle_datagram(now, resp.path, &resp.data);
+        match guest.poll_event() {
+            Some(Event::Rejected { payload }) if refuse => assert_eq!(payload, b"\x04"),
+            Some(Event::Connected { payload, .. }) if !refuse => assert_eq!(payload, WELCOME),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn welcome_payloads_round_trip_for_acceptance_and_refusal() {
+    let max = cc_net::MAX_HANDSHAKE_PAYLOAD - 4;
+    for payload in [Vec::new(), b"x".to_vec(), vec![0xa5; max]] {
+        for refuse in [false, true] {
+            let mut guest = guest_endpoint();
+            let mut host = Endpoint::new(config());
+            let init = first_init(&mut guest, ms(0), host_path(0));
+            host.handle_datagram(ms(1), guest_addr(0), &init.data);
+            let Some(Event::Incoming { token, .. }) = host.poll_event() else {
+                panic!()
+            };
+            if refuse {
+                host.reject(ms(2), token, &payload).unwrap();
+            } else {
+                host.accept(ms(2), token, &payload).unwrap();
+            }
+            let resp = host.poll_transmit(ms(2)).expect("HS_RESP");
+            assert!(resp.data.len() <= cc_net::MAX_DATAGRAM);
+            guest.handle_datagram(ms(3), resp.path, &resp.data);
+            match guest.poll_event() {
+                Some(Event::Rejected { payload: got }) if refuse => assert_eq!(got, payload),
+                Some(Event::Connected { payload: got, .. }) if !refuse => {
+                    assert_eq!(got, payload)
+                }
+                other => panic!("refuse {refuse}, len {}: {other:?}", payload.len()),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_welcome_over_the_limit_is_refused_and_keeps_the_handshake_pending() {
+    let mut guest = guest_endpoint();
+    let mut host = Endpoint::new(config());
+    let init = first_init(&mut guest, ms(0), host_path(0));
+    host.handle_datagram(ms(1), guest_addr(0), &init.data);
+    let Some(Event::Incoming { token, .. }) = host.poll_event() else {
+        panic!()
+    };
+    let too_long = vec![0u8; cc_net::MAX_HANDSHAKE_PAYLOAD - 3];
+    assert_eq!(
+        host.accept(ms(2), token, &too_long).map(|_| ()),
+        Err(Error::PayloadTooLarge)
+    );
+    assert_eq!(
+        host.reject(ms(2), token, &too_long),
+        Err(Error::PayloadTooLarge)
+    );
+    assert!(host.poll_transmit(ms(2)).is_none());
+    host.accept(ms(3), token, WELCOME).unwrap();
+}
+
+#[test]
+fn an_init_replayed_from_a_spoofed_address_is_answered_once_and_never_gets_data() {
+    let mut s = star(20, 1, Link::clean(10));
+    let g = s.guests[0];
+    let h = s.host;
+    let spoof = Path::Direct(addr(98, 9));
+    let gc = s.net.eps[g]
+        .connect(s.net.now, HELLO, &[host_path(h)])
+        .unwrap();
+    let init = s.net.eps[g].poll_transmit(s.net.now).expect("HS_INIT");
+    // The host sees the genuine HS_INIT, then a copy from a spoofed source, both before
+    // the session answers.
+    s.net.eps[h].handle_datagram(s.net.now, guest_addr(0), &init.data);
+    s.net.eps[h].handle_datagram(s.net.now, spoof, &init.data);
+    let Some(Event::Incoming { token, .. }) = s.net.eps[h].poll_event() else {
+        panic!()
+    };
+    let hc = s.net.eps[h].accept(s.net.now, token, WELCOME).unwrap();
+    // Queue application traffic before any path is known.
+    s.net.eps[h]
+        .send_reliable(s.net.now, hc, 1, b"early")
+        .unwrap();
+    s.net.eps[h]
+        .send_unreliable(s.net.now, hc, b"early u")
+        .unwrap();
+
+    // Drive the host by hand so everything sent to the spoofed address is seen.
+    let mut to_spoof = Vec::new();
+    let mut to_guest = Vec::new();
+    let mut now = s.net.now;
+    for _ in 0..40 {
+        s.net.eps[h].handle_timeout(now);
+        while let Some(t) = s.net.eps[h].poll_transmit(now) {
+            if t.path == spoof {
+                to_spoof.push(t.data[0]);
+            } else {
+                to_guest.push(t);
+            }
+        }
+        now += ms(100);
+        // Nothing reaches the guest yet: it has not answered, so the host is silent.
+        if now > s.net.now + ms(300) {
+            break;
+        }
+    }
+    assert_eq!(
+        to_spoof,
+        vec![0x11],
+        "exactly one HS_RESP, no DATA, no PING"
+    );
+    let resp: Vec<_> = to_guest.iter().filter(|t| t.data[0] == 0x11).collect();
+    assert_eq!(resp.len(), 1, "one HS_RESP to each of the two addresses");
+    assert!(to_guest.iter().all(|t| t.data[0] == 0x11), "no DATA yet");
+    assert!(
+        s.net.eps[h].next_timeout().is_none_or(|t| t > now),
+        "a path-less connection must not spin the driver"
+    );
+
+    // The real guest still connects and traffic flows both ways.
+    for t in &resp[..1] {
+        s.net.eps[g].handle_datagram(now, t.path, &t.data);
+    }
+    let guest_events: Vec<Event> = std::iter::from_fn(|| s.net.eps[g].poll_event()).collect();
+    assert!(guest_events
+        .iter()
+        .any(|e| matches!(e, Event::Connected { conn, .. } if *conn == gc)));
+    s.net.eps[g].send_reliable(now, gc, 0, b"to host").unwrap();
+    s.net.eps[g].send_unreliable(now, gc, b"u to host").unwrap();
+    // Hand the guest's packets to the host and the host's back, by hand.
+    let mut got_host = Vec::new();
+    let mut got_guest = Vec::new();
+    for _ in 0..60 {
+        s.net.eps[g].handle_timeout(now);
+        s.net.eps[h].handle_timeout(now);
+        while let Some(t) = s.net.eps[g].poll_transmit(now) {
+            s.net.eps[h].handle_datagram(now, guest_addr(0), &t.data);
+        }
+        while let Some(t) = s.net.eps[h].poll_transmit(now) {
+            assert_ne!(t.path, spoof, "nothing more goes to the spoofed address");
+            s.net.eps[g].handle_datagram(now, t.path, &t.data);
+        }
+        while let Some(e) = s.net.eps[h].poll_event() {
+            got_host.push(e);
+        }
+        while let Some(e) = s.net.eps[g].poll_event() {
+            got_guest.push(e);
+        }
+        now += ms(20);
+    }
+    let msg = |conn, reliable, channel, data: &[u8]| Event::Message {
+        conn,
+        reliable,
+        channel,
+        data: data.to_vec(),
+    };
+    assert!(got_host.contains(&msg(hc, true, 0, b"to host")));
+    assert!(got_host.contains(&msg(hc, false, 0, b"u to host")));
+    assert!(got_guest.contains(&msg(gc, true, 1, b"early")));
+    assert!(got_guest.contains(&msg(gc, false, 0, b"early u")));
+    assert_eq!(s.net.eps[h].stats(hc).unwrap().path, Some(guest_addr(0)));
 }

@@ -43,8 +43,22 @@ A valid `HS_INIT` becomes `Incoming { token, hello, wire_version, path }`. Answe
 `accept(now, token, welcome)`, which returns the `ConnId`, or `reject(now, token, welcome)`.
 A reject still sends `HS_RESP` so the guest learns why, and creates no connection. Repeated
 `HS_INIT`s get the identical cached reply. `Connected` fires on the host when the guest's
-first authenticated packet arrives (its payload is empty); the connection can be written to
-as soon as `accept` returns.
+first authenticated packet arrives (its payload is empty).
+
+The connection can be written to as soon as `accept` returns, but it has no path yet: the
+addresses an `HS_INIT` came from only receive the `HS_RESP` (one per `HS_INIT`), and the
+first authenticated `DATA` packet gives the connection its first path. Until then queued
+messages wait, nothing is sent and `next_timeout` does not ask for a wake-up on their
+account; a connection whose guest never answers closes with `Timeout` after the handshake
+timeout.
+
+The connection ids and the response code are authenticated. `init_conn` is part of the Noise
+prologue (`"CyberCross" || wire_version:2 || room_id:8 || init_conn:4`, little-endian), so a
+copy of an `HS_INIT` with another id does not open and leaves no trace. `HS_RESP` is
+`[0x11][init_conn:4][noise message 2]` and its encrypted payload is `resp_conn:4 || Welcome`;
+`resp_conn = 0` means refused. `accept` and `reject` take only the `Welcome`, at most
+`MAX_HANDSHAKE_PAYLOAD - 4` bytes (`Error::PayloadTooLarge` otherwise), and the guest gets it
+back in `Connected` or `Rejected` without the id.
 
 ### Connections
 

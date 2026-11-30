@@ -276,6 +276,7 @@ impl Endpoint {
             &self.cfg.psk,
             self.cfg.room_id,
             self.cfg.wire_version,
+            id,
             hello,
         )
         .map_err(|_| Error::Crypto)?;
@@ -314,6 +315,8 @@ impl Endpoint {
         let Some(ob) = self.outbound.as_mut() else {
             return;
         };
+        // The header id is authenticated by the prologue; matching it here only picks the
+        // right attempt before any work is spent.
         if wire::read_u32(data, 1) != Some(ob.id) {
             return;
         }
@@ -331,14 +334,25 @@ impl Endpoint {
             return;
         }
         ob.allowance -= 1;
-        let (Some(resp_conn), Some(msg2)) =
-            (wire::read_u32(data, 5), data.get(wire::HS_RESP_HEADER..))
-        else {
+        let Some(msg2) = data.get(wire::HS_RESP_HEADER..) else {
             return;
         };
-        let Ok((payload, keys)) = crypto::complete(&mut ob.hs, msg2) else {
+        let Ok((mut payload, keys)) = crypto::complete(&mut ob.hs, msg2) else {
             return;
         };
+        // The reply is authentic from here on. One too short to hold `resp_conn` comes
+        // from a broken peer; the attempt is abandoned like any other protocol error.
+        let Some(resp_conn) = wire::read_u32(&payload, 0) else {
+            let id = ob.id;
+            self.outbound = None;
+            self.events.push(Event::Closed {
+                conn: ConnId(id),
+                reason: CloseReason::ProtocolError,
+                by_peer: false,
+            });
+            return;
+        };
+        payload.drain(..wire::RESP_CONN_LEN);
         let Some(ob) = self.outbound.take() else {
             return;
         };
@@ -445,9 +459,13 @@ impl Endpoint {
         }
         // The only work a stranger can cause: one hash and one AEAD check. Nothing is
         // stored and nothing is sent unless it passes.
-        let Ok((hs, hello)) =
-            crypto::open_first(&self.cfg.psk, self.cfg.room_id, wire_version, msg1)
-        else {
+        let Ok((hs, hello)) = crypto::open_first(
+            &self.cfg.psk,
+            self.cfg.room_id,
+            wire_version,
+            init_conn,
+            msg1,
+        ) else {
             return;
         };
         let token = self.next_token;
@@ -512,7 +530,7 @@ impl Endpoint {
     ) -> Result<Option<ConnId>, Error> {
         self.tick(now);
         let now = self.now;
-        if welcome.len() > MAX_HANDSHAKE_PAYLOAD {
+        if welcome.len() > MAX_HANDSHAKE_PAYLOAD - wire::RESP_CONN_LEN {
             return Err(Error::PayloadTooLarge);
         }
         if accept && self.conns.len() >= self.cfg.max_connections {
@@ -529,11 +547,13 @@ impl Endpoint {
             return Err(Error::UnknownToken);
         };
         let conn_id = if accept { self.fresh_id()? } else { 0 };
-        let (msg2, keys) = crypto::respond(*hs, welcome).map_err(|_| Error::Crypto)?;
+        let mut payload = Vec::with_capacity(wire::RESP_CONN_LEN + welcome.len());
+        payload.extend_from_slice(&conn_id.to_le_bytes());
+        payload.extend_from_slice(welcome);
+        let (msg2, keys) = crypto::respond(*hs, &payload).map_err(|_| Error::Crypto)?;
         let mut response = Vec::with_capacity(wire::HS_RESP_HEADER + msg2.len());
         response.push(wire::KIND_HS_RESP);
         response.extend_from_slice(&key.init_conn.to_le_bytes());
-        response.extend_from_slice(&conn_id.to_le_bytes());
         response.extend_from_slice(&msg2);
 
         if accept {
@@ -544,7 +564,9 @@ impl Endpoint {
                     role: Role::Host,
                     keys,
                     now,
-                    paths: &paths,
+                    // The addresses the HS_INIT came from are only answered; the
+                    // first authenticated DATA packet teaches the connection a path.
+                    paths: &[],
                     heard_on: None,
                     rtt_sample: None,
                 },

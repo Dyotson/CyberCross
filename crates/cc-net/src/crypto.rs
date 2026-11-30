@@ -41,11 +41,15 @@ fn builder<'a>(psk: &'a [u8; 32], prologue: &'a [u8]) -> Result<Builder<'a>, Cry
         .map_err(|_| CryptoError)
 }
 
-fn prologue(wire_version: u16, room_id: u64) -> [u8; 20] {
-    let mut p = [0u8; 20];
+/// `"CyberCross" || wire_version:2 || room_id:8 || init_conn:4`, integers little-endian
+/// like the packet headers. Binding `init_conn` makes the connection id in the cleartext
+/// `HS_INIT` and `HS_RESP` headers authenticated: an altered copy fails the first check.
+fn prologue(wire_version: u16, room_id: u64, init_conn: u32) -> [u8; 24] {
+    let mut p = [0u8; 24];
     p[..10].copy_from_slice(PROLOGUE_TAG);
     p[10..12].copy_from_slice(&wire_version.to_le_bytes());
     p[12..20].copy_from_slice(&room_id.to_le_bytes());
+    p[20..24].copy_from_slice(&init_conn.to_le_bytes());
     p
 }
 
@@ -54,9 +58,10 @@ pub(crate) fn initiate(
     psk: &[u8; 32],
     room_id: u64,
     wire_version: u16,
+    init_conn: u32,
     hello: &[u8],
 ) -> Result<(HandshakeState, Vec<u8>), CryptoError> {
-    let pro = prologue(wire_version, room_id);
+    let pro = prologue(wire_version, room_id, init_conn);
     let mut hs = builder(psk, &pro)?
         .build_initiator()
         .map_err(|_| CryptoError)?;
@@ -72,9 +77,10 @@ pub(crate) fn open_first(
     psk: &[u8; 32],
     room_id: u64,
     wire_version: u16,
+    init_conn: u32,
     message: &[u8],
 ) -> Result<(HandshakeState, Vec<u8>), CryptoError> {
-    let pro = prologue(wire_version, room_id);
+    let pro = prologue(wire_version, room_id, init_conn);
     let mut hs = builder(psk, &pro)?
         .build_responder()
         .map_err(|_| CryptoError)?;
@@ -192,8 +198,8 @@ mod tests {
     const PSK: [u8; 32] = [7; 32];
 
     fn handshake() -> (Keys, Keys, Vec<u8>, Vec<u8>) {
-        let (mut ini, msg1) = initiate(&PSK, 42, 1, b"hello").unwrap();
-        let (resp, hello) = open_first(&PSK, 42, 1, &msg1).unwrap();
+        let (mut ini, msg1) = initiate(&PSK, 42, 1, 77, b"hello").unwrap();
+        let (resp, hello) = open_first(&PSK, 42, 1, 77, &msg1).unwrap();
         let (msg2, host_keys) = respond(resp, b"welcome").unwrap();
         let (welcome, guest_keys) = complete(&mut ini, &msg2).unwrap();
         (guest_keys, host_keys, hello, welcome)
@@ -211,27 +217,28 @@ mod tests {
 
     #[test]
     fn wrong_psk_room_or_version_fails_to_open() {
-        let (_, msg1) = initiate(&PSK, 42, 1, b"hello").unwrap();
-        assert!(open_first(&[8; 32], 42, 1, &msg1).is_err());
-        assert!(open_first(&PSK, 43, 1, &msg1).is_err());
-        assert!(open_first(&PSK, 42, 2, &msg1).is_err());
-        assert!(open_first(&PSK, 42, 1, &msg1).is_ok());
+        let (_, msg1) = initiate(&PSK, 42, 1, 77, b"hello").unwrap();
+        assert!(open_first(&[8; 32], 42, 1, 77, &msg1).is_err());
+        assert!(open_first(&PSK, 43, 1, 77, &msg1).is_err());
+        assert!(open_first(&PSK, 42, 2, 77, &msg1).is_err());
+        assert!(open_first(&PSK, 42, 1, 78, &msg1).is_err(), "init_conn");
+        assert!(open_first(&PSK, 42, 1, 77, &msg1).is_ok());
     }
 
     #[test]
     fn tampered_first_message_fails() {
-        let (_, mut msg1) = initiate(&PSK, 42, 1, b"hello").unwrap();
+        let (_, mut msg1) = initiate(&PSK, 42, 1, 77, b"hello").unwrap();
         for i in 0..msg1.len() {
             msg1[i] ^= 1;
-            assert!(open_first(&PSK, 42, 1, &msg1).is_err(), "byte {i}");
+            assert!(open_first(&PSK, 42, 1, 77, &msg1).is_err(), "byte {i}");
             msg1[i] ^= 1;
         }
     }
 
     #[test]
     fn forged_reply_does_not_spoil_the_handshake() {
-        let (mut ini, msg1) = initiate(&PSK, 42, 1, b"hello").unwrap();
-        let (resp, _) = open_first(&PSK, 42, 1, &msg1).unwrap();
+        let (mut ini, msg1) = initiate(&PSK, 42, 1, 77, b"hello").unwrap();
+        let (resp, _) = open_first(&PSK, 42, 1, 77, &msg1).unwrap();
         let (msg2, _) = respond(resp, b"welcome").unwrap();
         let mut bad = msg2.clone();
         bad[40] ^= 0x55;
@@ -264,8 +271,8 @@ mod tests {
     fn matches_snow_transport_without_associated_data() {
         // With empty associated data the raw-key cipher must agree with snow's own
         // transport state: same key direction, same nonce layout.
-        let (mut ini, msg1) = initiate(&PSK, 5, 1, b"x").unwrap();
-        let (resp, _) = open_first(&PSK, 5, 1, &msg1).unwrap();
+        let (mut ini, msg1) = initiate(&PSK, 5, 1, 77, b"x").unwrap();
+        let (resp, _) = open_first(&PSK, 5, 1, 77, &msg1).unwrap();
         let mut resp2 = resp;
         let mut msg2 = vec![0u8; 128];
         let n = resp2.write_message(b"y", &mut msg2).unwrap();

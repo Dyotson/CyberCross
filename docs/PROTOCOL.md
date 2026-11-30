@@ -146,13 +146,15 @@ rooms per minute per source address, 512 kbit/s relayed per link.
 
 Noise `NNpsk0` with X25519, ChaCha20-Poly1305 and BLAKE2s
 (`Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s`), `psk` from the invite, and
-prologue `"CyberCross" || wire_version:2 || room_id:8`.
+prologue `"CyberCross" || wire_version:2 || room_id:8 || init_conn:4`.
 
 - `HS_INIT = [0x10][wire_version:2][init_conn:4][noise message 1]`, payload `Hello`.
-- `HS_RESP = [0x11][init_conn:4][resp_conn:4][noise message 2]`, payload `Welcome`.
+- `HS_RESP = [0x11][init_conn:4][noise message 2]`, payload `resp_conn:4 || Welcome`.
 
 `init_conn` and `resp_conn` are random non-zero connection ids chosen by each side for the
-packets it wants to *receive*. The `wire_version` in the prologue is the one in the
+packets it wants to *receive*. Both are authenticated: `init_conn` is part of the
+prologue, so an `HS_INIT` whose header was altered fails the first check, and `resp_conn`
+travels inside the encrypted payload. The `wire_version` in the prologue is the one in the
 `HS_INIT` header, so a host can answer a guest that speaks another version. Because the first Noise message is already keyed by `psk`,
 a host discards an `HS_INIT` from anyone without the invite after one hash and one AEAD
 check, without doing a key exchange and without replying.
@@ -165,7 +167,9 @@ recorded `HS_INIT` cannot be replayed later to occupy a place.
 
 A host that refuses a guest still answers, with `resp_conn = 0` and a `Welcome` whose
 status says why; no connection exists afterwards. The host treats an accepted guest as
-present only once the guest's first `DATA` packet has arrived.
+present only once the guest's first `DATA` packet has arrived. The addresses an `HS_INIT`
+came from are answered but are not yet paths of the connection: the host sends nothing
+else to them until an authenticated `DATA` packet arrives from one.
 
 ### 6.2 Data packets
 

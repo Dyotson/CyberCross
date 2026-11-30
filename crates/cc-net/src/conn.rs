@@ -110,6 +110,9 @@ pub(crate) struct Connection {
     last_rx: Time,
     /// Last packet sent on the active path; probes elsewhere do not count as keepalive.
     last_active_tx: Option<Time>,
+    /// A newly active path is owed a `PING` of its own, even if a `PONG` already went
+    /// out on it, so its round trip is measured at once.
+    probe_active: bool,
     confirmed: bool,
     ack_due: Option<Time>,
     unreliable: VecDeque<Vec<u8>>,
@@ -164,6 +167,7 @@ impl Connection {
             created: p.now,
             last_rx: p.now,
             last_active_tx: None,
+            probe_active: false,
             confirmed: p.role == Role::Guest,
             ack_due: None,
             unreliable: VecDeque::new(),
@@ -531,6 +535,7 @@ impl Connection {
         if let Some(change) = self.paths.reselect(now, cfg) {
             // A new active path starts with a probe so its round trip is measured at once.
             self.last_active_tx = None;
+            self.probe_active = change.is_some();
             if let Some(path) = change {
                 events.push(Event::PathChanged {
                     conn: self.conn_id(),
@@ -548,6 +553,9 @@ impl Connection {
             take(t);
         }
         if self.paths.active().is_some() {
+            if self.probe_active {
+                take(now);
+            }
             take(
                 self.last_active_tx
                     .map_or(now, |t| t.saturating_add(cfg.keepalive_interval)),
@@ -559,11 +567,15 @@ impl Connection {
         if let Some(t) = self.paths.next_timeout(now, cfg) {
             take(t);
         }
-        if !self.pongs.is_empty() || !self.extra.is_empty() || !self.unreliable.is_empty() {
-            take(now);
-        }
-        if self.tx.iter().any(SendChannel::has_ready_hint) {
-            take(now);
+        // With no known path nothing can be sent, so queued data must not keep the
+        // driver spinning; the first authenticated packet gives the connection a path.
+        if !self.paths.is_empty() {
+            if !self.pongs.is_empty() || !self.extra.is_empty() || !self.unreliable.is_empty() {
+                take(now);
+            }
+            if self.tx.iter().any(SendChannel::has_ready_hint) {
+                take(now);
+            }
         }
         best
     }
@@ -712,6 +724,16 @@ impl Connection {
             let mut body = Vec::new();
             wire::put_ping(&mut body, id);
             return self.build_packet(now, path, &body, Vec::new());
+        }
+
+        if self.probe_active {
+            self.probe_active = false;
+            if let Some(path) = self.paths.active() {
+                let id = self.new_ping(path, now);
+                let mut body = Vec::new();
+                wire::put_ping(&mut body, id);
+                return self.build_packet(now, path, &body, Vec::new());
+            }
         }
 
         let targets = self.paths.send_targets();

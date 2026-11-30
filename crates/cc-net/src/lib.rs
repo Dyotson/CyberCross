@@ -59,7 +59,8 @@ pub const MAX_INNER_DATAGRAM: usize = MAX_DATAGRAM - RELAY_OVERHEAD;
 pub const MAX_MESSAGE: usize = 1024;
 /// Number of reliable channels; valid channel numbers are `0..CHANNELS`.
 pub const CHANNELS: usize = 4;
-/// Largest `Hello` or `Welcome` payload in bytes.
+/// Largest `Hello` payload in bytes. A `Welcome` may be 4 bytes shorter, because the
+/// response carries the host's connection id in front of it inside the same limit.
 pub const MAX_HANDSHAKE_PAYLOAD: usize = 1024;
 /// Reliable messages in flight per channel.
 pub const RELIABLE_WINDOW: usize = 512;
