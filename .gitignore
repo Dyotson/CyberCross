@@ -1,0 +1,24 @@
+# Build output
+/target/
+/plugin/build*/
+/dist/
+*.dll
+*.dylib
+*.so
+*.pdb
+*.exp
+*.lib
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Never commit game files, decompiled game scripts, saves or third-party SDK checkouts
+/third_party/
+/game-ref/
+*.redscripts
+*.archive
+*.sav
