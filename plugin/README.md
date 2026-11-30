@@ -121,3 +121,7 @@ ctest --test-dir build/plugin-tests --output-on-failure
 On Linux the plugin itself is not built (there is no Linux game build; Proton runs the
 Windows one). `natives_match_scripts` checks that the registered names equal the ones in
 `Native.reds`.
+
+Add `-DCYBERCROSS_CORE_LIBRARY=<path to the built core library>` to also run the bridge
+against the real core (`bridge_real_core`): it resolves every function of the interface in
+the library, then hosts and closes a session through the calls the natives make.

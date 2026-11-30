@@ -28,7 +28,7 @@ option(CYBERCROSS_PLUGIN_TESTS "Build the SDK-free tests against a stub core lib
 set(CYBERCROSS_SDK_DIR "" CACHE PATH "Use this RED4ext.SDK checkout instead of fetching the pinned one")
 set(CYBERCROSS_CORE_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../crates/cc-ffi/include" CACHE PATH
     "Directory that contains cybercross_core.h")
-set(CYBERCROSS_CORE_LIBRARY "" CACHE FILEPATH "Built core library to install next to the plugin")
+set(CYBERCROSS_CORE_LIBRARY "" CACHE FILEPATH "Built core library: installed next to the plugin, and used by the tests when given")
 set(CYBERCROSS_SCRIPTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../mod/scripts" CACHE PATH "Directory with the .reds files")
 
 # The macOS launcher stages "<plugin folder>/Scripts" (capital S, checked with a case
@@ -99,6 +99,18 @@ if(CYBERCROSS_PLUGIN_TESTS)
       -DREDS=${CYBERCROSS_SCRIPTS_DIR}/Native.reds
       -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/src/natives.cpp
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_natives.cmake)
+
+  # With a built core library at hand, the same bridge is also run against the real thing.
+  if(CYBERCROSS_CORE_LIBRARY)
+    if(NOT EXISTS "${CYBERCROSS_CORE_LIBRARY}")
+      message(FATAL_ERROR "CYBERCROSS_CORE_LIBRARY does not exist: ${CYBERCROSS_CORE_LIBRARY}")
+    endif()
+    add_executable(core_test tests/core_test.cpp)
+    target_link_libraries(core_test PRIVATE cybercross_bridge)
+    set(_core_test_data "${CMAKE_CURRENT_BINARY_DIR}/core_test_data")
+    file(MAKE_DIRECTORY "${_core_test_data}")
+    add_test(NAME bridge_real_core COMMAND core_test "${CYBERCROSS_CORE_LIBRARY}" "${_core_test_data}")
+  endif()
 endif()
 
 if(NOT CYBERCROSS_BUILD_PLUGIN)

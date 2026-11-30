@@ -46,8 +46,19 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the core
+        run: cargo build --release --locked -p cc-ffi
       - name: Configure
-        run: cmake -S plugin -B build/plugin-tests -DCYBERCROSS_BUILD_PLUGIN=OFF -DCYBERCROSS_PLUGIN_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
+        run: |
+          core="$PWD/target/release/libcybercross_core.so"
+          if [ "$RUNNER_OS" = macOS ]; then core="$PWD/target/release/libcybercross_core.dylib"; fi
+          test -f "$core"
+          cmake -S plugin -B build/plugin-tests -DCYBERCROSS_BUILD_PLUGIN=OFF -DCYBERCROSS_PLUGIN_TESTS=ON \
+            -DCMAKE_BUILD_TYPE=Debug -DCYBERCROSS_CORE_LIBRARY="$core"
       - name: Build
         run: cmake --build build/plugin-tests
       - name: Test
