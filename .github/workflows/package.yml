@@ -1,0 +1,173 @@
+name: Package
+
+# Builds installable archives and keeps them as workflow artifacts. Nothing is
+# published from here; turning an artifact into a release is a manual decision.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the core and the tools
+        run: cargo build --release --locked -p cc-ffi -p cc-hub -p cc-bot
+      - name: Build the plugin
+        run: |
+          # pwd -W gives a D:/... path; native tools do not get a translated /d/... one reliably.
+          root="$(pwd -W)"
+          cmake -S plugin -B build/plugin -A x64 \
+            -DCYBERCROSS_CORE_LIBRARY="$root/target/release/cybercross_core.dll"
+          cmake --build build/plugin --config Release
+      - name: Stage the game folder layout
+        run: |
+          cmake --install build/plugin --config Release --prefix "$(pwd -W)/stage/game/red4ext/plugins"
+          dir=stage/game/red4ext/plugins/CyberCross
+          cp LICENSE "$dir/LICENSE"
+          cp tools/package/README-windows.txt "$dir/README.txt"
+          cp tools/install.sh tools/install.ps1 "$dir/"
+          printf 'commit %s\nref %s\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" > "$dir/VERSION"
+          for f in CyberCross.dll lib/cybercross_core.dll Scripts/Native.reds; do
+            test -f "$dir/$f" || { echo "missing $dir/$f"; exit 1; }
+          done
+          find stage/game -type f | sort
+      - name: Stage the tools
+        run: |
+          mkdir -p stage/tools
+          cp target/release/cc-hub.exe target/release/cc-bot.exe stage/tools/
+          cp LICENSE stage/tools/LICENSE
+          cp tools/package/README-tools.txt stage/tools/README.txt
+          printf 'commit %s\nref %s\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" > stage/tools/VERSION
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path stage/game/* -DestinationPath dist/CyberCross-windows-x64.zip
+          Compress-Archive -Path stage/tools/* -DestinationPath dist/cybercross-tools-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CyberCross-windows-x64
+          path: dist/CyberCross-windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cybercross-tools-windows-x64
+          path: dist/cybercross-tools-windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  macos:
+    name: macOS arm64
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the core and the tools
+        run: cargo build --release --locked -p cc-ffi -p cc-hub -p cc-bot
+      - name: Build the plugin
+        run: |
+          cmake -S plugin -B build/plugin -DCMAKE_BUILD_TYPE=Release \
+            -DCYBERCROSS_CORE_LIBRARY="$PWD/target/release/libcybercross_core.dylib"
+          cmake --build build/plugin
+      - name: Stage the game folder layout
+        run: |
+          cmake --install build/plugin --prefix "$PWD/stage/game/red4ext/plugins"
+          dir=stage/game/red4ext/plugins/CyberCross
+          cp LICENSE "$dir/LICENSE"
+          cp tools/package/README-macos.txt "$dir/README.txt"
+          cp tools/install.sh "$dir/"
+          chmod +x "$dir/install.sh"
+          printf 'commit %s\nref %s\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" > "$dir/VERSION"
+          for f in CyberCross.dylib lib/libcybercross_core.dylib Scripts/Native.reds; do
+            test -f "$dir/$f" || { echo "missing $dir/$f"; exit 1; }
+          done
+          for f in CyberCross.dylib lib/libcybercross_core.dylib; do
+            file "$dir/$f"
+            codesign --verify --strict --verbose=2 "$dir/$f"
+          done
+          find stage/game -type f | sort
+      - name: Stage the tools
+        run: |
+          mkdir -p stage/tools
+          cp target/release/cc-hub target/release/cc-bot stage/tools/
+          cp LICENSE stage/tools/LICENSE
+          cp tools/package/README-tools.txt stage/tools/README.txt
+          printf 'commit %s\nref %s\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" > stage/tools/VERSION
+      - name: Zip
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc stage/game dist/CyberCross-macos-arm64.zip
+          ditto -c -k --sequesterRsrc stage/tools dist/cybercross-tools-macos-arm64.zip
+      - name: Check that the signatures survive the zip
+        run: |
+          mkdir -p verify
+          ditto -x -k dist/CyberCross-macos-arm64.zip verify
+          for f in CyberCross.dylib lib/libcybercross_core.dylib; do
+            codesign --verify --strict "verify/red4ext/plugins/CyberCross/$f"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CyberCross-macos-arm64
+          path: dist/CyberCross-macos-arm64.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cybercross-tools-macos-arm64
+          path: dist/cybercross-tools-macos-arm64.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  linux:
+    name: Linux x64 tools
+    # An older image keeps the glibc requirement of the binaries low.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the tools
+        run: cargo build --release --locked -p cc-hub -p cc-bot
+      - name: Stage and pack
+        run: |
+          mkdir -p stage/tools dist
+          cp target/release/cc-hub target/release/cc-bot stage/tools/
+          cp LICENSE stage/tools/LICENSE
+          cp tools/package/README-tools.txt stage/tools/README.txt
+          printf 'commit %s\nref %s\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" > stage/tools/VERSION
+          tar -C stage/tools -czf dist/cybercross-tools-linux-x64.tar.gz .
+          tar -tzvf dist/cybercross-tools-linux-x64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cybercross-tools-linux-x64
+          path: dist/cybercross-tools-linux-x64.tar.gz
+          compression-level: 0
+          if-no-files-found: error

@@ -8,10 +8,18 @@ in the same session.
 
 ## Status
 
-Early development. **Nothing here is playable yet.** The networking foundations (wire
-formats, encrypted transport, hub) are implemented and tested. The game plugin and the
-first scripts are written but have not run in a game yet, and the pieces that join them
-together are still being built. `docs/ROADMAP.md` tracks what works.
+Early development. **Nothing has been confirmed in a running game yet.**
+
+- The networking core is complete for a first version and covered by automated tests on
+  Linux, Windows and macOS: invites, encrypted sessions, the hub, direct connections and
+  the playback of other players. A headless player (`cc-bot`) joins and hosts real
+  sessions without the game.
+- The game plugin builds for Windows and macOS from one source tree, and its bridge is
+  tested against the real core.
+- The scripts (session, menus, other players, weapons, damage, markers) compile against
+  the game's 2.5 scripts. What they do inside the game is untested.
+
+`docs/ROADMAP.md` tracks each feature, and `docs/TESTING.md` says how to help test.
 
 ## The idea
 
@@ -31,11 +39,15 @@ with an invite, and there are no accounts, no central server and no extra game s
 
 ## Documentation
 
+- [Installing and playing](docs/INSTALL.md)
+- [Testing](docs/TESTING.md)
+- [Building](docs/BUILDING.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Wire protocol](docs/PROTOCOL.md)
 - [Security model](docs/SECURITY.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Credits](docs/CREDITS.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## Acknowledgements
 

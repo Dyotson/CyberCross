@@ -113,7 +113,8 @@ four. `observed` is the public address the hub saw the request come from.
   The guest repeats `JOIN` every 10 seconds while it wants the relay; a repeat from the
   same address keeps its `link`, and the hub sends `PEER` again each time so a lost notice
   repairs itself. A link lives 30 seconds past its last refresh. A room accepts
-  `max_players - 1` links.
+  `max_players - 1` links. A host's `REGISTER` and a guest's `JOIN` can cross, so a guest
+  keeps asking for three seconds before it treats `ERROR(ROOM_NOT_FOUND)` as final.
 - **Versions.** The hub refuses a `wire_version` of 0 or one newer than it knows with
   error 5. It does not compare the host's version with the guest's; the peers settle that
   between themselves (section 9).
@@ -154,9 +155,9 @@ check, without doing a key exchange and without replying.
 
 The guest repeats `HS_INIT` (the same bytes) on every candidate path every 250 ms, backing
 off to one second, for ten seconds. The host answers a repeated `HS_INIT` with the same
-`HS_RESP` it sent before, for 60 seconds. After that it remembers the handshake's
-ephemeral key for the rest of the session and ignores it, so a recorded `HS_INIT` cannot
-be replayed later to occupy a place.
+`HS_RESP` it sent before, for 60 seconds. After that it ignores the handshake: it keeps
+the ephemeral keys of the most recent 4096 handshakes it passed on to the session, so a
+recorded `HS_INIT` cannot be replayed later to occupy a place.
 
 A host that refuses a guest still answers, with `resp_conn = 0` and a `Welcome` whose
 status says why; no connection exists afterwards. The host treats an accepted guest as
@@ -244,7 +245,9 @@ Welcome = status:u8 | wire_version:u16 | game_patch:u16 | your_id:u8 | max_playe
   status the remaining fields carry the host's versions and zeros.
 
 The host rejects a guest whose `game_patch` differs from its own, unless either side
-reports `0` (headless tools).
+reports `0` (headless tools). It checks, in this order: wire version, name, game patch,
+kicked, full. A `Hello` that does not decode is answered with status 5 when only its name
+breaks the text rules, and with status 1 otherwise.
 
 ### 7.2 Reliable messages
 
@@ -267,7 +270,10 @@ Player ids are 1 for the host and 2 to 8 for guests; every id field must hold on
 those, so a guest fills in its own id even though the host overwrites it. `Health.percent`
 is 0 to 100. `item` and `record` are TweakDB ids
 as 64-bit numbers; receivers look them up in their own game data and ignore ids they do
-not have. `Hit.flags`: bit 0 headshot, bit 1 melee, bit 2 explosive. `Health.state`:
+not have. `Equip.slot` 0 is the weapon in hand, and `item` 0 there means holstered; other
+slots are reserved, are forwarded like any `Equip`, and are neither held for the join
+picture nor reported as the weapon in hand. `Hit.flags`: bit 0 headshot, bit 1 melee,
+bit 2 explosive. Receivers clamp `Hit.damage` to their own limit. `Health.state`:
 0 alive, 1 downed, 2 dead. `Settings.flags`: bit 0 friendly fire, bit 1 host clock.
 `PeerLeft.reason` uses the close reasons of section 6.2.
 
@@ -291,6 +297,8 @@ not have. `Hit.flags`: bit 0 headshot, bit 1 melee, bit 2 explosive. `Health.sta
   drawn, 5 in air, 6 swimming, 7 downed, 8 dead, 9 driving, 10 in combat, 11 in a menu,
   12 in a scene, 13 teleported (the receiver must snap rather than interpolate).
 - `move`: 0 idle, 1 walk, 2 jog, 3 sprint, 4 crouch walk, 5 slide, 6 climb, 7 fall.
+- `Fire.flags` and `VehicleState.flags` have no bits defined yet. Senders write 0 and
+  receivers ignore the field.
 
 Players send `PlayerState` 20 times a second while moving and 5 times a second while
 still, and `VehicleState` 20 times a second while driving. The host sends `WorldTime`
@@ -308,10 +316,12 @@ accept a `record` only if it is on their local allow-list.
   message before using or forwarding it.
 - Forwards `PlayerState`, `VehicleState`, `Fire`, `Chat`, `Equip`, `Health`,
   `VehicleEnter`, `VehicleExit`, `Marker` and `Appearance` to every other guest.
-- Delivers `Hit` only to its target, and only when friendly fire is on.
-- Sends a new guest a `PeerJoined` for every player including itself, then the last
-  `Equip`, `Health`, `VehicleEnter` and `Appearance` it holds for each, then `Settings` and
-  `WorldTime`.
+- Delivers `Hit` only to its target, and only when friendly fire is on. A `Hit` aimed at
+  the sender itself or at an id that is not in the session right now is dropped without a
+  strike, because it can cross a `PeerLeft`.
+- Sends a new guest a `PeerJoined` for every player including itself. Then, for each
+  player in id order, the last `Equip` for slot 0, `Health`, `VehicleEnter` and
+  `Appearance` it holds. Then `Settings` and the last `WorldTime` it sent.
 
 ### 7.6 Validation
 
@@ -329,7 +339,9 @@ Every decoder checks lengths before reading and rejects trailing bytes. In addit
 - A guest that sends a host-only message, or a known message that fails to decode, earns a
   strike. Eight strikes close its connection with reason 2. A guest applies the same rule
   to its host and leaves.
-- Unknown message types are ignored, so newer builds can add messages.
+- Unknown message types are ignored, so newer builds can add messages. Reliable channels
+  1 to 3 carry nothing in this version; a message that arrives on one is ignored without
+  a strike.
 - The host caps each guest at 30 `PlayerState`, 30 `VehicleState`, 30 `Fire`, 60 reliable
   messages and 4 `Chat` per second; the excess is dropped without a strike.
 
