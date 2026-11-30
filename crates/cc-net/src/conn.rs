@@ -197,10 +197,6 @@ impl Connection {
         self.role
     }
 
-    pub(crate) fn confirmed(&self) -> bool {
-        self.confirmed
-    }
-
     pub(crate) fn conn_id(&self) -> ConnId {
         ConnId(self.id)
     }
@@ -628,8 +624,12 @@ impl Connection {
             // exceed the path's limit.
             return None;
         }
-        self.ack_due = None;
         let on_active = self.paths.active() == Some(path);
+        // A probe or pong elsewhere must not swallow the acknowledgement owed on the
+        // path that carries the traffic.
+        if on_active || self.paths.active().is_none() {
+            self.ack_due = None;
+        }
         if on_active {
             self.last_active_tx = Some(now);
         }
@@ -1045,5 +1045,29 @@ mod tests {
         );
         let sent = drain(&mut c, Duration::from_secs(2), &cfg);
         assert!(sent.contains(&direct()), "keepalive due on the active path");
+    }
+    #[test]
+    fn a_probe_on_another_path_does_not_swallow_the_pending_ack() {
+        let mut cfg = cfg();
+        cfg.probe_interval = Duration::from_millis(400);
+        cfg.ack_delay = Duration::from_millis(20);
+        let mut c = with_second_path(&cfg);
+        let mut events = EventQueue::new(16);
+        let mut body = vec![0u8; wire::ACK_FIELDS];
+        wire::put_reliable(&mut body, 0, 0, b"data");
+        c.handle_data(
+            Duration::from_millis(1390),
+            direct(),
+            &seal(0, &body),
+            &cfg,
+            &mut events,
+        );
+        // The probe of the other path is due together with the acknowledgement.
+        let sent = drain(&mut c, Duration::from_millis(1410), &cfg);
+        assert!(sent.contains(&other_path()), "probe sent");
+        assert!(
+            sent.contains(&direct()),
+            "ack still goes out on the active path"
+        );
     }
 }

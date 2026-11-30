@@ -77,10 +77,7 @@ enum HsState {
         paths: Vec<Path>,
     },
     /// Answered: the exact reply is kept so a retransmitted `HS_INIT` gets it again.
-    Answered {
-        response: Vec<u8>,
-        conn: Option<u32>,
-    },
+    Answered { response: Vec<u8> },
 }
 
 struct HsEntry {
@@ -358,7 +355,7 @@ impl Endpoint {
                 keys,
                 now,
                 paths: &ob.paths,
-                heard_on: Some(path),
+                heard_on: ob.paths.contains(&path).then_some(path),
                 rtt_sample,
             },
             &self.cfg,
@@ -409,25 +406,23 @@ impl Endpoint {
             if entry.init != data {
                 return;
             }
-            entry.touched = now;
             match &mut entry.state {
                 HsState::Pending { paths, .. } => {
+                    entry.touched = now;
                     if !paths.contains(&path) && paths.len() < MAX_HANDSHAKE_PATHS {
                         paths.push(path);
                     }
                 }
-                HsState::Answered { response, conn } => {
+                HsState::Answered { response, .. } => {
                     if response.len() <= path.max_datagram() {
                         self.transmits.push_back(Transmit {
                             path,
                             data: response.clone(),
                         });
                     }
-                    if let Some(c) = conn.and_then(|id| self.conns.get_mut(&id)) {
-                        if !c.confirmed() {
-                            c.add_path(path, now);
-                        }
-                    }
+                    // The source of a repeat is only answered, never adopted as a path
+                    // of the connection: it has not proven anything yet, and the
+                    // guest's real paths are learned from its authenticated packets.
                 }
             }
             return;
@@ -572,10 +567,7 @@ impl Endpoint {
                 init,
                 created,
                 touched: now,
-                state: HsState::Answered {
-                    response,
-                    conn: accept.then_some(conn_id),
-                },
+                state: HsState::Answered { response },
             },
         );
         Ok(accept.then_some(ConnId(conn_id)))

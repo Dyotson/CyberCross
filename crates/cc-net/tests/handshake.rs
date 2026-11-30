@@ -528,3 +528,75 @@ fn a_fresh_handshake_from_the_same_guest_still_works() {
     assert!(matches!(second.poll_event(), Some(Event::Connected { .. })));
     assert_eq!(host.connection_count(), 1);
 }
+
+/// Accepts the guest's first `HS_INIT` on the host and returns the response.
+fn answered_pair(guest: &mut Endpoint, host: &mut Endpoint) -> (Transmit, Transmit) {
+    let (gp, hp) = (guest_addr(0), host_path(0));
+    let init = first_init(guest, ms(0), hp);
+    host.handle_datagram(ms(1), gp, &init.data);
+    let Some(Event::Incoming { token, .. }) = host.poll_event() else {
+        panic!()
+    };
+    host.accept(ms(2), token, WELCOME).unwrap();
+    let resp = host.poll_transmit(ms(2)).expect("HS_RESP");
+    (init, resp)
+}
+
+#[test]
+fn repeated_inits_do_not_keep_the_cached_answer_alive() {
+    let mut cfg = config();
+    cfg.listen = false;
+    let mut guest = Endpoint::new(cfg);
+    let mut host = Endpoint::new(config());
+    let (init, _) = answered_pair(&mut guest, &mut host);
+    let gp = guest_addr(0);
+    host.handle_datagram(secs(50), gp, &init.data);
+    assert!(host.poll_transmit(secs(50)).is_some(), "still within 60 s");
+    host.handle_datagram(secs(100), gp, &init.data);
+    host.handle_timeout(secs(100));
+    assert!(
+        host.poll_transmit(secs(100)).is_none(),
+        "the cache expires 60 s after the answer, however often it was asked"
+    );
+}
+
+#[test]
+fn a_replayed_init_from_another_address_is_answered_but_never_becomes_a_path() {
+    let mut cfg = config();
+    cfg.listen = false;
+    let mut guest = Endpoint::new(cfg);
+    let mut host = Endpoint::new(config());
+    let (init, _) = answered_pair(&mut guest, &mut host);
+    let victim = Path::Direct(addr(99, 9));
+    host.handle_datagram(ms(3), victim, &init.data);
+    let mut to_victim = Vec::new();
+    for t in (3..12_000).step_by(100) {
+        let now = ms(t);
+        host.handle_timeout(now);
+        while let Some(tx) = host.poll_transmit(now) {
+            if tx.path == victim {
+                to_victim.push(tx.data[0]);
+            }
+        }
+    }
+    assert_eq!(to_victim, vec![0x11], "only the cached HS_RESP, once");
+}
+
+#[test]
+fn a_copied_response_from_a_foreign_address_does_not_pick_the_guest_path() {
+    let mut cfg = config();
+    cfg.listen = false;
+    let mut guest = Endpoint::new(cfg);
+    let mut host = Endpoint::new(config());
+    let (_, resp) = answered_pair(&mut guest, &mut host);
+    let victim = Path::Direct(addr(99, 9));
+    guest.handle_datagram(ms(20), victim, &resp.data);
+    let mut conn = None;
+    while let Some(e) = guest.poll_event() {
+        if let Event::Connected { conn: c, .. } = e {
+            conn = Some(c);
+        }
+    }
+    let conn = conn.expect("the reply is genuine, so the guest connects");
+    assert_eq!(guest.stats(conn).unwrap().path, None);
+}
