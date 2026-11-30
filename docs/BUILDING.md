@@ -93,7 +93,12 @@ CP2077_BUNDLE="<game>/r6/cache/final.redscripts" \
 tools/check-scripts.sh [path/to/codeware/scripts]
 ```
 
-Pass Codeware's script folder to check the Codeware-backed code too. The game's scripts
+Pass Codeware's script folder to check the Codeware-backed code too; that only works with
+redscript 0.5.32, because Codeware 1.21 does not compile under redscript 1.0.2. Run the
+check with both compiler versions before a change goes in. After compiling, the script
+compiles several more times (`CHECK_ROUNDS`, 8 by default) and fails if a class of the mod
+is defined twice in the result, which redscript 1.0.2 does to some class hierarchies (see
+`mod/README.md`). The game's scripts
 and bundle belong to CD PROJEKT RED: never copy, decompile into, or commit them.
 
 ## Packages

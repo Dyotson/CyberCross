@@ -10,7 +10,7 @@ project without a compatible licence is used in this repository.
 | [RED4ext](https://github.com/wopss/RED4ext) and [RED4ext.SDK](https://github.com/wopss/RED4ext.SDK) by Octavian Dima | MIT | Plugin loader and SDK on Windows. The plugin's entry points and native function registration follow the SDK's examples. |
 | [RED4ext-macos](https://github.com/codeman101/RED4ext-macos) and [RED4ext.SDK-macos](https://github.com/codeman101/RED4ext.SDK-macos) | MIT | The same on native macOS. |
 | [redscript](https://github.com/jac3km4/redscript) by jekky | MIT | Compiler for the scripts. |
-| [Codeware](https://github.com/psiberx/cp2077-codeware) by Pavel Siberx | MIT | Optional: its dynamic entity system is used to spawn the other players when installed. |
+| [Codeware](https://github.com/psiberx/cp2077-codeware) by Pavel Siberx | MIT | Recommended: its dynamic entity system spawns and removes the other players' characters when installed. |
 
 ## Techniques
 
