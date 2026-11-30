@@ -8,23 +8,14 @@ public class CCText extends IScriptable {
   public static func Connecting() -> String { return "Connecting"; }
   public static func Connected() -> String { return "Connected to the session"; }
   public static func LeftSession() -> String { return "Left the session"; }
-  public static func Offline() -> String { return "Offline"; }
   public static func Hosting() -> String { return "Hosting"; }
-  public static func ClipboardEmpty() -> String { return "The clipboard is empty"; }
+  public static func ClipboardEmpty() -> String { return "The clipboard holds no invite"; }
   public static func LoadSaveFirst() -> String { return "Load a save first"; }
   public static func NotHosting() -> String { return "There is no invite: you are not hosting"; }
   public static func NotGuest() -> String { return "You are not in a session as a guest"; }
   public static func LeaveVehicleFirst() -> String { return "Leave the vehicle first"; }
   public static func HostPositionUnknown() -> String { return "The host's position is not known yet"; }
   public static func NotInSession() -> String { return "You are not in a session"; }
-
-  public static func HostingCount(players: Uint32) -> String {
-    return s"Hosting, \(players) players";
-  }
-
-  public static func JoinedCount(players: Uint32, pingMs: Uint32) -> String {
-    return s"Joined, \(players) players, \(pingMs) ms";
-  }
 
   public static func HostingInviteCopied() -> String { return "Hosting. The invite is on the clipboard"; }
   public static func InviteCopied() -> String { return "The invite is on the clipboard"; }
@@ -44,25 +35,35 @@ public class CCText extends IScriptable {
   public static func FriendlyFireOff() -> String { return "Friendly fire is off"; }
 
   // Menu entries. The prefix keeps the mod's lines together at the end of the game's list.
+  // None may be longer than 26 characters: the game breaks a longer line in two, and the
+  // lists have no room for that.
   public static func MenuHost() -> String { return "Co-op: host a session"; }
-  public static func MenuCopyInvite() -> String { return "Co-op: copy invite"; }
   public static func MenuJoin() -> String { return "Co-op: join from clipboard"; }
+  public static func MenuNoInvite() -> String { return "Co-op: no invite copied"; }
+  public static func MenuCancel() -> String { return "Co-op: cancel connecting"; }
   public static func MenuGoToHost() -> String { return "Co-op: go to host"; }
   public static func MenuLeave() -> String { return "Co-op: leave session"; }
+  public static func MenuNotLoaded() -> String { return "Co-op: not loaded"; }
 
-  public static func MenuFriendlyFire(on: Bool) -> String {
-    return on ? "Co-op: friendly fire is on (select to turn off)" : "Co-op: friendly fire is off (select to turn on)";
+  // The host's first line is the invite and the number of players at once.
+  public static func MenuCopyInvite(players: Uint32) -> String {
+    return s"Co-op: copy invite (\(players)/8)";
   }
 
-  public static func MenuStatus(text: String) -> String { return s"Co-op: \(text)"; }
-  public static func MenuNotLoaded() -> String { return "Co-op: CyberCross is not loaded"; }
+  public static func MenuFriendlyFire(on: Bool) -> String {
+    return on ? "Co-op: friendly fire on" : "Co-op: friendly fire off";
+  }
 
-  // Main menu: nothing can start before a save is loaded, so each entry says so.
-  public static func MenuHostLater() -> String { return "Co-op: host a session once a save is loaded"; }
-  public static func MenuJoinLater() -> String { return "Co-op: join from clipboard once a save is loaded"; }
-  public static func MenuCancelHostLater() -> String { return "Co-op: cancel hosting (armed, starts once a save is loaded)"; }
-  public static func MenuCancelJoinLater() -> String { return "Co-op: cancel joining (armed, starts once a save is loaded)"; }
-  public static func MenuHintLoadSave() -> String { return "Co-op starts once a save is loaded"; }
-  public static func MenuArmedHost() -> String { return "Armed: will host once a save is loaded"; }
-  public static func MenuArmedJoin() -> String { return "Armed: will join once a save is loaded"; }
+  public static func MenuLeaveJoined(players: Uint32, pingMs: Uint32) -> String {
+    if pingMs > 999u {
+      return s"Co-op: leave (\(players)/8)";
+    }
+    return s"Co-op: leave (\(players)/8, \(pingMs) ms)";
+  }
+
+  // Main menu: one line that steps through its three states when chosen. Nothing can start
+  // before a save is loaded, so the armed states say when they will.
+  public static func MenuArmOff() -> String { return "Co-op: off"; }
+  public static func MenuArmHost() -> String { return "Co-op: host on load"; }
+  public static func MenuArmJoin() -> String { return "Co-op: join on load"; }
 }

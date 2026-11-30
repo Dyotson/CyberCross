@@ -3,7 +3,7 @@ module CyberCross
 // Keeps every guest's time of day on the host's. The host announces its game time every few
 // seconds; a guest sets its own clock when the two drift apart. Nothing happens unless the
 // session flags say the host clock is on.
-public class HostClock extends CyberCrossModule {
+public class HostClock extends IScriptable {
   private let m_settings: CyberCrossSettings;
   private let m_sendTimer: Float;
   private let m_now: Float;

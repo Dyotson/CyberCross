@@ -26,7 +26,13 @@ public class PuppetTicket extends IScriptable {
 // Brings a character into the world on request and takes it out again. Two back ends
 // exist: Codeware's DynamicEntitySystem when that mod is installed, and the game's own
 // prevention spawner otherwise. Callers only see tickets.
-public abstract class PuppetSpawner extends IScriptable {
+//
+// Not declared abstract, and kept in one file with its two subclasses below it: redscript
+// 1.0.2 writes a subclass that it compiles before its base into the compiled scripts twice,
+// once without any method bodies, and the game then runs the empty copy. Which class is hit
+// changes from one compilation to the next. For the same reason the parts of the mod that
+// the session system drives share no base class. tools/check-scripts.sh looks for doubles.
+public class PuppetSpawner extends IScriptable {
   public func BackendName() -> String {
     return "none";
   }
@@ -92,6 +98,7 @@ public class VanillaPuppetSpawner extends PuppetSpawner {
     WorldTransform.SetOrientationEuler(transform, angles);
     let ticket: ref<PuppetTicket> = this.NewTicket(remoteId);
     ticket.requestId = spawner.RequestUnitSpawn(record, transform);
+    CCLog(CC_LOG_DEBUG(), s"spawn: asked the game for a character for player \(remoteId) at \(position.X) \(position.Y) \(position.Z), request \(ticket.requestId)");
     ArrayPush(this.m_tickets, ticket);
     return ticket;
   }
@@ -160,6 +167,7 @@ public class VanillaPuppetSpawner extends PuppetSpawner {
     }
     let spawner: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(game);
     let released: Bool = ticket.state == PuppetState_Released();
+    CCLog(CC_LOG_DEBUG(), s"spawn: request \(result.requestID) for player \(ticket.remoteId) finished, success \(result.success), withdrawn \(released)");
     if result.success && ArraySize(result.spawnedObjects) > 0 && IsDefined(result.spawnedObjects[0]) {
       ticket.entityId = result.spawnedObjects[0].GetEntityID();
       if released {

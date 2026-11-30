@@ -4,7 +4,7 @@ import CyberCross.*
 
 // Keeps one RemotePlayer per player the core lists, decides who gets a puppet, and drives
 // the puppets every frame.
-public class RemotePlayerManager extends CyberCrossModule {
+public class RemotePlayerManager extends IScriptable {
   private let m_settings: CyberCrossSettings;
   private let m_spawner: ref<PuppetSpawner>;
   private let m_players: array<ref<RemotePlayer>>;

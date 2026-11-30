@@ -2,16 +2,19 @@ module CyberCross
 
 import CyberCross.Remote.*
 
-// Shows the other players on the minimap, and on the world map where the game lists the
-// mappin group, as plain position pins that follow the position the core reports. The pins
-// belong to the player, not to the puppet, so a player too far away to have a puppet is still
-// marked. They use the game's own mappin system and an existing pin look: the game's
-// leftover remote-player variant has no minimap widget in the installed archives.
-public class MapMarkers extends CyberCrossModule {
+// Shows the other players on the minimap and in the world, as pins that ride on their
+// stand-in characters. A pin exists while its character does, so a player too far away to
+// have a character is not marked.
+//
+// The pins are bound to the character and not placed at a position, although a position
+// pin could also mark a far player: the game writes position pins into its saves. One made
+// during a session came back from an autosave as a pin nobody owns, with or without the
+// mod. The stand-in characters are never saved.
+public class MapMarkers extends IScriptable {
   private let m_settings: CyberCrossSettings;
   private let m_ids: array<Uint32>;
   private let m_marks: array<Uint64>;
-  private let m_positions: array<Vector4>;
+  private let m_owners: array<EntityID>;
 
   public func Init(settings: CyberCrossSettings) {
     this.m_settings = settings;
@@ -32,8 +35,9 @@ public class MapMarkers extends CyberCrossModule {
     while i < remote.PlayerCount() {
       let other: ref<RemotePlayer> = remote.PlayerAt(i);
       if IsDefined(other) {
-        if other.pose.hasState && other.pose.ageMs <= this.m_settings.staleMs {
-          this.Show(game, other.id, other.pose.position);
+        let puppet: ref<ScriptedPuppet> = other.GetPuppet();
+        if other.IsPuppetReady() && IsDefined(puppet) && puppet.IsAttached() {
+          this.Show(game, other.id, puppet);
         } else {
           this.Release(game, other.id);
         }
@@ -50,35 +54,32 @@ public class MapMarkers extends CyberCrossModule {
     }
   }
 
-  private func Show(game: GameInstance, id: Uint32, position: Vector4) {
+  private func Show(game: GameInstance, id: Uint32, puppet: ref<ScriptedPuppet>) {
     let mappins: ref<MappinSystem> = GameInstance.GetMappinSystem(game);
     if !IsDefined(mappins) {
       return;
     }
+    let owner: EntityID = puppet.GetEntityID();
     let index: Int32 = this.IndexOf(id);
-    if index < 0 {
-      let data: MappinData;
-      data.mappinType = t"Mappins.DefaultStaticMappin";
-      data.variant = gamedataMappinVariant.CustomPositionVariant;
-      data.active = true;
-      let mark: NewMappinID = mappins.RegisterMappin(data, position);
-      if mark.value == 0ul {
+    if index >= 0 {
+      if this.m_owners[index] == owner {
         return;
       }
-      ArrayPush(this.m_ids, id);
-      ArrayPush(this.m_marks, mark.value);
-      ArrayPush(this.m_positions, position);
-      CCLog(CC_LOG_INFO(), s"markers: pin placed for player \(id)");
+      // The player has a new character; the old pin went with the old one.
+      this.Unregister(game, index);
+    }
+    let data: MappinData;
+    data.mappinType = t"Mappins.DefaultStaticMappin";
+    data.variant = gamedataMappinVariant.CustomPositionVariant;
+    data.active = true;
+    let mark: NewMappinID = mappins.RegisterMappinWithObject(data, puppet);
+    if mark.value == 0ul {
       return;
     }
-    // A pin that moved less than this is left alone; moving one is a native call.
-    if Vector4.DistanceSquared(this.m_positions[index], position) < 0.25 {
-      return;
-    }
-    let mark: NewMappinID;
-    mark.value = this.m_marks[index];
-    mappins.SetMappinPosition(mark, position);
-    this.m_positions[index] = position;
+    ArrayPush(this.m_ids, id);
+    ArrayPush(this.m_marks, mark.value);
+    ArrayPush(this.m_owners, owner);
+    CCLog(CC_LOG_INFO(), s"markers: pin placed for player \(id)");
   }
 
   private func Release(game: GameInstance, id: Uint32) {
@@ -105,7 +106,7 @@ public class MapMarkers extends CyberCrossModule {
     }
     ArrayErase(this.m_ids, index);
     ArrayErase(this.m_marks, index);
-    ArrayErase(this.m_positions, index);
+    ArrayErase(this.m_owners, index);
   }
 
   private func IndexOf(id: Uint32) -> Int32 {

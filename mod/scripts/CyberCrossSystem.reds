@@ -32,7 +32,6 @@ public class CyberCrossSystem extends ScriptableSystem {
   private let m_clock: ref<HostClock>;
   private let m_combat: ref<CyberCrossCombat>;
   private let m_markers: ref<MapMarkers>;
-  private let m_modules: array<ref<CyberCrossModule>>;
 
   private let m_player: wref<PlayerPuppet>;
   private let m_playerId: EntityID;
@@ -69,19 +68,15 @@ public class CyberCrossSystem extends ScriptableSystem {
 
     this.m_remote = new RemotePlayerManager();
     this.m_remote.Init(this.m_settings);
-    this.RegisterModule(this.m_remote);
 
     this.m_clock = new HostClock();
     this.m_clock.Init(this.m_settings);
-    this.RegisterModule(this.m_clock);
 
     this.m_combat = new CyberCrossCombat();
     this.m_combat.Init(this.m_settings);
-    this.RegisterModule(this.m_combat);
 
     this.m_markers = new MapMarkers();
     this.m_markers.Init(this.m_settings);
-    this.RegisterModule(this.m_markers);
   }
 
   public func OnDetach() {
@@ -90,6 +85,9 @@ public class CyberCrossSystem extends ScriptableSystem {
 
   private final func OnPlayerAttach(request: ref<PlayerAttachRequest>) {
     let puppet: ref<PlayerPuppet> = request.owner as PlayerPuppet;
+    // The record is how older game versions told the main menu's player apart; in 2.5 the
+    // main menu's player passes this test, which is why an armed intent also waits for the
+    // menus to close (CarryOutIntent).
     if !IsDefined(puppet) || puppet.GetRecordID() == t"Character.Player_Puppet_Menu" {
       return;
     }
@@ -108,13 +106,6 @@ public class CyberCrossSystem extends ScriptableSystem {
   }
 
   // ---- Public interface for menus and other modules --------------------------------
-
-  // Adds a part that receives frames and events. Modules run in registration order.
-  public func RegisterModule(module: ref<CyberCrossModule>) {
-    if IsDefined(module) {
-      ArrayPush(this.m_modules, module);
-    }
-  }
 
   public func GetSettings() -> CyberCrossSettings {
     return this.m_settings;
@@ -173,24 +164,6 @@ public class CyberCrossSystem extends ScriptableSystem {
     return "";
   }
 
-  // One line describing the session, for a menu.
-  public func GetStatusText() -> String {
-    if !CC_IsReady() {
-      return CCText.NotLoaded();
-    }
-    let players: Uint32 = CC_Stat(CC_STAT_PLAYERS());
-    switch CC_State() {
-      case CC_STATE_CONNECTING():
-        return CCText.Connecting();
-      case CC_STATE_HOSTING():
-        return CCText.HostingCount(players);
-      case CC_STATE_JOINED():
-        return CCText.JoinedCount(players, CC_Stat(CC_STAT_PING_MS()));
-      default:
-        return CCText.Offline();
-    }
-  }
-
   // Starts hosting. The invite is copied to the clipboard once the session is up.
   public func Host() -> Bool {
     if !this.CanStart() {
@@ -207,7 +180,7 @@ public class CyberCrossSystem extends ScriptableSystem {
       return false;
     }
     let invite: String = CC_ClipboardGet();
-    if StrLen(invite) == 0 {
+    if !CCLooksLikeInvite(invite) {
       this.Notify(CCText.ClipboardEmpty(), true);
       return false;
     }
@@ -298,12 +271,30 @@ public class CyberCrossSystem extends ScriptableSystem {
 
   // Shows a message to the player. The one place the mod writes to the screen.
   public func Notify(text: String, isProblem: Bool) {
-    if isProblem {
-      CCUiState.Get().note = text;
-    }
     let kind: SimpleMessageType = isProblem ? SimpleMessageType.Negative : SimpleMessageType.Neutral;
     CCShowMessage(this.GetGameInstance(), text, kind, this.m_settings.messageSeconds);
     CCLog(isProblem ? CC_LOG_WARN() : CC_LOG_INFO(), text);
+  }
+
+  // Called by the pause menu while it is open. The game's delay system stands still then,
+  // and with it the frame loop below, so the menu keeps the session itself moving: what the
+  // core has to report is taken in and acted on. The world is left alone; nothing is
+  // sampled and no remote player is moved until the game runs again.
+  public func PumpFromMenu() {
+    if !this.m_attached || !CC_IsReady() {
+      return;
+    }
+    if CC_State() == CC_STATE_OFFLINE() && this.m_state == CC_STATE_OFFLINE() {
+      return;
+    }
+    CC_Frame(0.0);
+    this.DrainEvents();
+    let current: Int32 = CC_State();
+    if current != this.m_state {
+      this.ApplyState(current, 0);
+    }
+    // The pause must not count as one long frame afterwards.
+    this.m_hasLastEngineTime = false;
   }
 
   // ---- Frame loop -------------------------------------------------------------------
@@ -338,12 +329,12 @@ public class CyberCrossSystem extends ScriptableSystem {
       return;
     }
     let callback: ref<CyberCrossFrameCallback> = CyberCrossFrameCallback.Create(this, this.m_generation);
-    if this.m_state != CC_STATE_OFFLINE() {
-      // Next frame, not a timed delay, so slow motion cannot stretch the interval.
-      delay.DelayCallbackNextFrame(callback);
-    } else {
-      delay.DelayCallback(callback, this.m_settings.idlePollInterval, false);
-    }
+    // A timed delay in real time, shorter than any frame, fires on the next frame whatever
+    // the game's speed. DelayCallbackNextFrame is not used: one requested from inside
+    // another next-frame callback never fires, which stopped this loop after its first
+    // round (seen in game 2.5).
+    let interval: Float = this.m_state != CC_STATE_OFFLINE() ? this.m_settings.activePollInterval : this.m_settings.idlePollInterval;
+    delay.DelayCallback(callback, interval, false);
   }
 
   private func Tick() {
@@ -374,11 +365,10 @@ public class CyberCrossSystem extends ScriptableSystem {
       this.ApplyState(current, 0);
     }
     if this.IsActive() && IsDefined(player) {
-      let i: Int32 = 0;
-      while i < ArraySize(this.m_modules) {
-        this.m_modules[i].OnFrame(this, player, dt);
-        i += 1;
-      }
+      this.m_remote.OnFrame(this, player, dt);
+      this.m_clock.OnFrame(this, player, dt);
+      this.m_combat.OnFrame(this, player, dt);
+      this.m_markers.OnFrame(this, player, dt);
     }
   }
 
@@ -386,6 +376,12 @@ public class CyberCrossSystem extends ScriptableSystem {
   private func CarryOutIntent() {
     let ui: ref<CCUiState> = CCUiState.Get();
     if ui.intentKind == 0 || !this.m_attached || !IsDefined(this.GetLocalPlayer()) {
+      return;
+    }
+    // The main menu has a world and a player of its own, which is not the game to play in.
+    // It counts as "in a menu" for as long as it lasts, and so does a loading screen.
+    if ui.mainMenuOpen || this.IsInMenu() {
+      this.m_intentAt = EngineTime.ToDouble(GameInstance.GetEngineTime(this.GetGameInstance())) + Cast<Double>(this.m_settings.intentDelay);
       return;
     }
     let now: Double = EngineTime.ToDouble(GameInstance.GetEngineTime(this.GetGameInstance()));
@@ -412,6 +408,12 @@ public class CyberCrossSystem extends ScriptableSystem {
     this.m_lastEngineTime = now;
     this.m_hasLastEngineTime = true;
     return ClampF(dt, 0.0, this.m_settings.maxFrameTime);
+  }
+
+  // Whether the game shows a full-screen menu: the main menu, the pause menu, the map.
+  private func IsInMenu() -> Bool {
+    let blackboard: ref<IBlackboard> = GameInstance.GetBlackboardSystem(this.GetGameInstance()).Get(GetAllBlackboardDefs().UI_System);
+    return IsDefined(blackboard) && blackboard.GetBool(GetAllBlackboardDefs().UI_System.IsInMenu);
   }
 
   private func GetLocalPlayer() -> ref<PlayerPuppet> {
@@ -458,11 +460,10 @@ public class CyberCrossSystem extends ScriptableSystem {
       default:
         break;
     }
-    let i: Int32 = 0;
-    while i < ArraySize(this.m_modules) {
-      this.m_modules[i].OnEvent(this, ev);
-      i += 1;
-    }
+    // Every part sees every event, including those acted on above.
+    this.m_remote.OnEvent(this, ev);
+    this.m_clock.OnEvent(this, ev);
+    this.m_combat.OnEvent(this, ev);
   }
 
   private func OnPeerJoined(ev: ref<CCEvent>) {
@@ -547,7 +548,6 @@ public class CyberCrossSystem extends ScriptableSystem {
         }
         break;
     }
-    CCUiState.Get().RequestRefresh(this.GetGameInstance());
   }
 
   private func OnHosting() {
@@ -585,19 +585,16 @@ public class CyberCrossSystem extends ScriptableSystem {
     ArrayClear(this.m_peerIds);
     ArrayClear(this.m_peerNames);
     this.m_sampler.Reset();
-    let i: Int32 = 0;
-    while i < ArraySize(this.m_modules) {
-      this.m_modules[i].OnSessionStart(this);
-      i += 1;
-    }
+    this.m_remote.OnSessionStart(this);
+    this.m_clock.OnSessionStart(this);
+    this.m_combat.OnSessionStart(this);
   }
 
   private func EndSession() {
-    let i: Int32 = 0;
-    while i < ArraySize(this.m_modules) {
-      this.m_modules[i].OnSessionEnd(this);
-      i += 1;
-    }
+    this.m_remote.OnSessionEnd(this);
+    this.m_clock.OnSessionEnd(this);
+    this.m_combat.OnSessionEnd(this);
+    this.m_markers.OnSessionEnd(this);
     ArrayClear(this.m_peerIds);
     ArrayClear(this.m_peerNames);
   }

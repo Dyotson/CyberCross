@@ -121,21 +121,3 @@ public class CCEvent extends IScriptable {
     return ev;
   }
 }
-
-// A part of the mod that wants frames and events. The session system drives every
-// registered module, so later features (combat, chat, markers, menus) join the loop
-// without touching the system itself.
-public abstract class CyberCrossModule extends IScriptable {
-  // The session left the offline state.
-  public func OnSessionStart(system: ref<CyberCrossSystem>) {}
-
-  // The session ended, or the player detached. Release everything in the game world.
-  public func OnSessionEnd(system: ref<CyberCrossSystem>) {}
-
-  // Once per frame while the session is hosting or joined, after events were dispatched.
-  public func OnFrame(system: ref<CyberCrossSystem>, player: ref<PlayerPuppet>, dt: Float) {}
-
-  // One event from the core, in arrival order. Called for every type, including those the
-  // system itself already acted on.
-  public func OnEvent(system: ref<CyberCrossSystem>, ev: ref<CCEvent>) {}
-}

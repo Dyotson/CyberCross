@@ -64,7 +64,7 @@ public class CCPeerCombat extends IScriptable {
 // Weapons and combat between players: the weapon in hand, shots, damage and health, in both
 // directions. Everything about another player's character is cosmetic or relayed: their
 // character cannot be hurt by this game, and what hurts this player arrives as a number.
-public class CyberCrossCombat extends CyberCrossModule {
+public class CyberCrossCombat extends IScriptable {
   private let m_settings: CyberCrossSettings;
   private let m_active: Bool;
   private let m_now: Float;
@@ -81,6 +81,7 @@ public class CyberCrossCombat extends CyberCrossModule {
   private let m_lastShotLogAt: Float;
 
   private let m_outHits: array<ref<CCOutgoingHit>>;
+  private let m_lastSendFailure: Int32;
   private let m_inHits: array<ref<CCIncomingHit>>;
   private let m_peers: array<ref<CCPeerCombat>>;
 
@@ -98,6 +99,7 @@ public class CyberCrossCombat extends CyberCrossModule {
     this.m_lastHealthAt = -1000.0;
     this.m_lastFireAt = -1000.0;
     this.m_lastShotLogAt = -1000.0;
+    this.m_lastSendFailure = 0;
     this.ClearQueues();
   }
 
@@ -151,12 +153,14 @@ public class CyberCrossCombat extends CyberCrossModule {
     CC_SendBegin(CC_OUT_EQUIP());
     CC_SendU32(0u, CC_EQUIP_SLOT_WEAPON());
     CC_SendU64(0u, weapon);
-    if CC_SendCommit() == CC_OK() {
+    let result: Int32 = CC_SendCommit();
+    if result == CC_OK() {
       this.m_weaponSent = true;
       this.m_lastWeapon = weapon;
       CCLog(CC_LOG_INFO(), s"combat: weapon in hand sent: \(weapon)");
     } else {
       this.m_weaponRetryAt = this.m_now + 1.0;
+      this.ReportSendFailure("the weapon in hand", result);
     }
   }
 
@@ -183,7 +187,8 @@ public class CyberCrossCombat extends CyberCrossModule {
     CC_SendBegin(CC_OUT_HEALTH());
     CC_SendU32(0u, percent);
     CC_SendU32(1u, state);
-    if CC_SendCommit() == CC_OK() {
+    let result: Int32 = CC_SendCommit();
+    if result == CC_OK() {
       this.m_healthSent = true;
       this.m_lastPercent = percent;
       this.m_lastState = state;
@@ -193,7 +198,18 @@ public class CyberCrossCombat extends CyberCrossModule {
       }
     } else {
       this.m_healthRetryAt = this.m_now + 1.0;
+      this.ReportSendFailure("the health", result);
     }
+  }
+
+  // A message the core did not take is tried again; the log says why, once per reason, so a
+  // lasting failure is visible without filling the log.
+  private func ReportSendFailure(what: String, result: Int32) {
+    if result == this.m_lastSendFailure {
+      return;
+    }
+    this.m_lastSendFailure = result;
+    CCLog(CC_LOG_WARN(), s"combat: \(what) was not sent: \(CC_ErrorText(result))");
   }
 
   // Called by the hook on the player's shoot state, once per shot.

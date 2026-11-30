@@ -165,6 +165,7 @@ public class RemotePlayer extends IScriptable {
 
     if !IsDefined(this.m_puppet) || !this.m_puppet.IsAttached() {
       // The engine removed it (streaming, a scripted event). Start over after a pause.
+      CCLog(CC_LOG_DEBUG(), s"spawn: the character of player \(this.id) is gone, asking for a new one");
       this.Despawn(spawner, game, now, settings.respawnDelay);
       return;
     }
@@ -178,6 +179,7 @@ public class RemotePlayer extends IScriptable {
   private func SetupPuppet(game: GameInstance, settings: CyberCrossSettings) {
     let puppet: ref<ScriptedPuppet> = this.m_puppet;
     puppet.cybercrossRemoteId = this.id;
+    CCLog(CC_LOG_DEBUG(), s"spawn: the character of player \(this.id) is in the world");
 
     // A neutral attitude group is hostile to nobody and nobody is hostile to it, so
     // neither enemies nor the player's weapon safety treat it as a target.

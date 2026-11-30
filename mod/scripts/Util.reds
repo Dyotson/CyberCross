@@ -97,3 +97,25 @@ public func CCVector(x: Float, y: Float, z: Float, w: Float) -> Vector4 {
   v.W = w;
   return v;
 }
+
+// Whether a text has the shape of an invite: twenty characters of code once dashes and
+// blanks are taken out, with or without an address behind "@" or "#". The core decides
+// whether it is a valid one; this only keeps the menus from offering whatever else the
+// clipboard holds.
+public func CCLooksLikeInvite(text: String) -> Bool {
+  let code: String = text;
+  let cut: Int32 = StrFindFirst(code, "@");
+  if cut >= 0 {
+    code = StrLeft(code, cut);
+  }
+  cut = StrFindFirst(code, "#");
+  if cut >= 0 {
+    code = StrLeft(code, cut);
+  }
+  code = StrReplaceAll(code, "-", "");
+  code = StrReplaceAll(code, " ", "");
+  code = StrReplaceAll(code, "\n", "");
+  code = StrReplaceAll(code, "\r", "");
+  code = StrReplaceAll(code, "\t", "");
+  return StrLen(code) == 20;
+}

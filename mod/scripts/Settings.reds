@@ -10,6 +10,9 @@ public struct CyberCrossSettings {
   public let maxFrameTime: Float;
   // Seconds between checks while offline.
   public let idlePollInterval: Float;
+  // Seconds between rounds of the frame loop in a session; shorter than any frame, so the
+  // loop runs once per frame.
+  public let activePollInterval: Float;
 
   // Local player sampling.
   // A position change larger than this between two frames counts as a teleport (metres).
@@ -115,6 +118,7 @@ public struct CyberCrossSettings {
     let s: CyberCrossSettings;
     s.maxFrameTime = 0.25;
     s.idlePollInterval = 0.5;
+    s.activePollInterval = 0.001;
     s.teleportJump = 4.0;
     s.idleSpeed = 0.3;
     s.walkSpeedMax = 2.3;
@@ -126,7 +130,7 @@ public struct CyberCrossSettings {
     s.staleMs = 4000u;
     s.forceVanillaSpawner = false;
     s.respawnDelay = 3.0;
-    s.spawnTimeout = 12.0;
+    s.spawnTimeout = 5.0;
     s.maxSpawnsPerFrame = 1;
     s.identityInterval = 1.0;
     s.snapDistance = 6.0;
