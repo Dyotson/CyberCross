@@ -31,6 +31,7 @@ public class CCText extends IScriptable {
 
   public static func PlayerJoined(name: String) -> String { return s"\(name) joined"; }
   public static func PlayerLeft(name: String) -> String { return s"\(name) left"; }
+  public static func NoCodeware() -> String { return "Without Codeware other players may appear late and stay behind after leaving"; }
   public static func FriendlyFireOn() -> String { return "Friendly fire is on"; }
   public static func FriendlyFireOff() -> String { return "Friendly fire is off"; }
 

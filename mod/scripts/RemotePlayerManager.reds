@@ -10,6 +10,7 @@ public class RemotePlayerManager extends IScriptable {
   private let m_players: array<ref<RemotePlayer>>;
   private let m_now: Float;
   private let m_identityTimer: Float;
+  private let m_fallbackSaid: Bool;
 
   public func Init(settings: CyberCrossSettings) {
     this.m_settings = settings;
@@ -76,10 +77,24 @@ public class RemotePlayerManager extends IScriptable {
   public func OnSessionStart(system: ref<CyberCrossSystem>) {
     this.m_now = 0.0;
     this.m_identityTimer = 1000.0;
+    CCLog(CC_LOG_INFO(), s"other players are shown through the \(this.BackendName()) spawner");
+    // Said once per game start, not per session.
+    if !this.m_fallbackSaid && IsDefined(this.m_spawner as VanillaPuppetSpawner) {
+      this.m_fallbackSaid = true;
+      system.Notify(CCText.NoCodeware(), false);
+    }
   }
 
   public func OnSessionEnd(system: ref<CyberCrossSystem>) {
     this.DespawnAll(system.GetGame());
+  }
+
+  // Housekeeping while no session runs: characters given back when the last one ended are
+  // seen out of the world.
+  public func OnIdle(game: GameInstance, dt: Float) {
+    if IsDefined(this.m_spawner) && GameInstance.IsValid(game) {
+      this.m_spawner.Tick(game, dt);
+    }
   }
 
   // Removes every puppet and forgets every player. Safe to call at any time, also twice.

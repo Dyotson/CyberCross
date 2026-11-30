@@ -17,6 +17,8 @@ public class PuppetTicket extends IScriptable {
   public let remoteId: Uint32;
   // Seconds since the request, for time-outs and for forgetting stale tickets.
   public let age: Float;
+  // Whether the log already says this character was given back.
+  public let dismissLogged: Bool;
 
   public func IsPending() -> Bool {
     return this.state == PuppetState_Pending();
@@ -79,8 +81,14 @@ public class PuppetSpawner extends IScriptable {
 // transform and reports the entity back through PreventionSpawnSystem.SpawnRequestFinished,
 // which the hook at the end of this file intercepts for requests made here. Nothing is
 // written to the save: prevention units are transient.
+//
+// It works, with two faults seen in the game that come from borrowing a system made for
+// the police: a request can stay unanswered for many seconds, and a character that was
+// given back can stay where it stands (see Dismiss). It is what runs without Codeware.
 public class VanillaPuppetSpawner extends PuppetSpawner {
   private let m_tickets: array<ref<PuppetTicket>>;
+  // Seconds since released characters were last looked for.
+  private let m_recheck: Float;
 
   public func BackendName() -> String {
     return "vanilla";
@@ -104,56 +112,73 @@ public class VanillaPuppetSpawner extends PuppetSpawner {
   }
 
   public func Release(game: GameInstance, ticket: ref<PuppetTicket>) {
-    if !IsDefined(ticket) {
+    if !IsDefined(ticket) || ticket.state == PuppetState_Released() {
       return;
     }
     let spawner: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(game);
-    let pending: Bool = ticket.state == PuppetState_Pending();
-    if IsDefined(spawner) {
-      if pending {
+    if ticket.state == PuppetState_Pending() {
+      if IsDefined(spawner) {
         spawner.CancelSpawnRequest(ticket.requestId);
-      } else if EntityID.IsDefined(ticket.entityId) {
-        spawner.RequestDespawn(ticket.entityId);
       }
+    } else {
+      this.Dismiss(game, spawner, ticket);
     }
+    // The ticket stays in every case. A pending request may still be answered, and the
+    // entity must then be removed instead of being left standing in the world; a dismissed
+    // character is looked for again until it is gone.
     ticket.state = PuppetState_Released();
-    if !pending {
-      ArrayRemove(this.m_tickets, ticket);
-    }
-    // A pending ticket stays: the engine may still answer, and the entity must then be
-    // removed instead of being left standing in the world.
+    ticket.age = 0.0;
   }
 
   public func ReleaseAll(game: GameInstance) {
-    let spawner: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(game);
-    let i: Int32 = ArraySize(this.m_tickets) - 1;
-    while i >= 0 {
-      let ticket: ref<PuppetTicket> = this.m_tickets[i];
-      if ticket.state == PuppetState_Pending() {
-        // The engine may still answer; the ticket stays so the answer becomes a despawn.
-        if IsDefined(spawner) {
-          spawner.CancelSpawnRequest(ticket.requestId);
-        }
-        ticket.state = PuppetState_Released();
-      } else {
-        if IsDefined(spawner) && EntityID.IsDefined(ticket.entityId) {
-          spawner.RequestDespawn(ticket.entityId);
-        }
-        ticket.state = PuppetState_Released();
-        ArrayErase(this.m_tickets, i);
-      }
-      i -= 1;
+    let i: Int32 = 0;
+    while i < ArraySize(this.m_tickets) {
+      this.Release(game, this.m_tickets[i]);
+      i += 1;
+    }
+  }
+
+  // Gives a character back to the game. The game removes one of its spawned units when it
+  // sees fit, and for a character the player stands next to that can be never: one was
+  // still there minutes after its session had ended, and moving it out of sight first did
+  // not change that. This is the weak point of this back end; Codeware's deletes at once.
+  private func Dismiss(game: GameInstance, spawner: ref<PreventionSpawnSystem>, ticket: ref<PuppetTicket>) {
+    if !EntityID.IsDefined(ticket.entityId) {
+      return;
+    }
+    if IsDefined(spawner) {
+      spawner.RequestDespawn(ticket.entityId);
+    }
+    if !ticket.dismissLogged {
+      ticket.dismissLogged = true;
+      CCLog(CC_LOG_DEBUG(), s"spawn: gave the character of player \(ticket.remoteId) back to the game");
     }
   }
 
   public func Tick(game: GameInstance, dt: Float) {
-    // Tickets still owned by a player are aged by that player; only orphans age here.
-    let i: Int32 = 0;
-    while i < ArraySize(this.m_tickets) {
-      if this.m_tickets[i].state == PuppetState_Released() {
-        this.m_tickets[i].age += dt;
+    // Tickets still owned by a player are aged by that player; only released ones age here.
+    this.m_recheck += dt;
+    let recheck: Bool = this.m_recheck >= 2.0;
+    if recheck {
+      this.m_recheck = 0.0;
+    }
+    let spawner: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(game);
+    let i: Int32 = ArraySize(this.m_tickets) - 1;
+    while i >= 0 {
+      let ticket: ref<PuppetTicket> = this.m_tickets[i];
+      if ticket.state == PuppetState_Released() {
+        ticket.age += dt;
+        if recheck && EntityID.IsDefined(ticket.entityId) {
+          let object: ref<GameObject> = GameInstance.FindEntityByID(game, ticket.entityId) as GameObject;
+          if !IsDefined(object) {
+            CCLog(CC_LOG_DEBUG(), s"spawn: the character of player \(ticket.remoteId) has left the world");
+            ArrayErase(this.m_tickets, i);
+          } else if ticket.age < 60.0 {
+            this.Dismiss(game, spawner, ticket);
+          }
+        }
       }
-      i += 1;
+      i -= 1;
     }
     this.Prune(60.0);
   }
@@ -171,17 +196,18 @@ public class VanillaPuppetSpawner extends PuppetSpawner {
     if result.success && ArraySize(result.spawnedObjects) > 0 && IsDefined(result.spawnedObjects[0]) {
       ticket.entityId = result.spawnedObjects[0].GetEntityID();
       if released {
-        if IsDefined(spawner) {
-          spawner.RequestDespawn(ticket.entityId);
-        }
-        ArrayRemove(this.m_tickets, ticket);
+        // Withdrawn while the game was still making it: it goes straight back, and the
+        // ticket stays released so Tick sees it out.
+        this.Dismiss(game, spawner, ticket);
+        ticket.age = 0.0;
       } else {
         ticket.state = PuppetState_Spawned();
       }
     } else {
-      ticket.state = PuppetState_Failed();
       if released {
         ArrayRemove(this.m_tickets, ticket);
+      } else {
+        ticket.state = PuppetState_Failed();
       }
     }
     return true;
@@ -244,8 +270,10 @@ public class DynamicEntityPuppetSpawner extends PuppetSpawner {
     let ticket: ref<PuppetTicket> = this.NewTicket(remoteId);
     ticket.entityId = system.CreateEntity(spec);
     if !EntityID.IsDefined(ticket.entityId) {
+      CCLog(CC_LOG_DEBUG(), s"spawn: Codeware made no character for player \(remoteId)");
       return null;
     }
+    CCLog(CC_LOG_DEBUG(), s"spawn: asked Codeware for a character for player \(remoteId)");
     ArrayPush(this.m_tickets, ticket);
     return ticket;
   }

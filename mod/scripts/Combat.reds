@@ -59,6 +59,8 @@ public class CCPeerCombat extends IScriptable {
   public let appliedPercent: Uint32;
   public let deathShown: Bool;
   public let deathTries: Int32;
+  // Whether the player's weapon safety is off for this puppet (friendly fire).
+  public let exposed: Bool;
 }
 
 // Weapons and combat between players: the weapon in hand, shots, damage and health, in both
@@ -310,6 +312,23 @@ public class CyberCrossCombat extends IScriptable {
     if this.m_settings.syncWeapon && (!peer.weaponApplied || peer.weapon != peer.appliedWeapon) {
       this.ApplyWeapon(puppet, peer);
     }
+    // The game counts the stand-in as a friend, and the player will not point a weapon at
+    // a friend: the gun is raised and its shots go nowhere. That suits a session without
+    // friendly fire. With it, the game's own status effect for targets exempt from that
+    // rule goes on the stand-in.
+    let exposed: Bool = this.m_settings.syncDamage && (system.GetSessionFlags() & CC_SET_FRIENDLY_FIRE()) != 0u;
+    if !Equals(exposed, peer.exposed) {
+      let effect: TweakDBID = t"BaseStatusEffect.IgnoreWeaponSafe";
+      let effects: ref<StatusEffectSystem> = GameInstance.GetStatusEffectSystem(system.GetGame());
+      if IsDefined(effects) {
+        if exposed {
+          effects.ApplyStatusEffect(puppet.GetEntityID(), effect);
+        } else {
+          effects.RemoveStatusEffect(puppet.GetEntityID(), effect);
+        }
+      }
+      peer.exposed = exposed;
+    }
     if this.m_settings.syncHealth {
       this.ApplyHealth(system, other, puppet, peer);
     }
@@ -323,6 +342,7 @@ public class CyberCrossCombat extends IScriptable {
     peer.healthApplied = false;
     peer.deathShown = false;
     peer.deathTries = 0;
+    peer.exposed = false;
     if CC_RemoteSelect(peer.id) {
       peer.weapon = CC_RemoteU64(CC_F_WEAPON());
       peer.healthPercent = CCClampPercent(CC_RemoteU32(CC_F_HEALTH()));
@@ -486,8 +506,10 @@ public class CyberCrossCombat extends IScriptable {
     if !IsDefined(player) || !player.IsAttached() {
       return;
     }
+    // A plain bullet. The record decides how the player reacts to the hit: the one for
+    // being run over by a car, tried first, threw the player to the ground on every hit.
     let attackContext: AttackInitContext;
-    attackContext.record = TweakDBInterface.GetAttackRecord(t"Attacks.CarHitPlayer");
+    attackContext.record = TweakDBInterface.GetAttackRecord(t"Attacks.Bullet_GameEffect");
     if !IsDefined(attackContext.record) {
       return;
     }

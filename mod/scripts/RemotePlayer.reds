@@ -194,12 +194,22 @@ public class RemotePlayer extends IScriptable {
       godMode.AddGodMode(puppet.GetEntityID(), gameGodModeType.Invulnerable, n"CyberCross");
     }
 
-    // Ask the reaction component to ignore stimuli. It reads this id when it re-evaluates
-    // its preset, so this is best effort; the neutral attitude does the main job.
+    // The stand-ins are citizens, and a citizen ducks, cowers or runs when shots fall: one
+    // dropped to the ground at the first shot of the player it stood for. Three things keep
+    // it calm. Its record is pointed at the preset without reactions; the reaction component
+    // is told to take that preset as its own, which it does not read from the record again;
+    // and the component is switched off, after which it drops every stimulus it is handed.
     let noReaction: TweakDBID = t"ReactionPresets.NoReaction";
     if IsDefined(TweakDBInterface.GetReactionPresetRecord(noReaction)) {
       puppet.SetReactionPresetID(noReaction);
       puppet.RefreshCachedReactionPresetData();
+    }
+    let reactions: ref<ReactionManagerComponent> = puppet.GetStimReactionComponent();
+    if IsDefined(reactions) {
+      let swap: ref<SwapPresetEvent> = new SwapPresetEvent();
+      swap.mappingName = "NoReaction";
+      puppet.QueueEvent(swap);
+      reactions.Toggle(false);
     }
 
     let controller: ref<AIHumanComponent> = puppet.GetAIControllerComponent();

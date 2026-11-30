@@ -345,6 +345,7 @@ public class CyberCrossSystem extends ScriptableSystem {
     if polled == CC_STATE_OFFLINE() && this.m_state == CC_STATE_OFFLINE() {
       // Idle: the next active frame starts its frame time from zero.
       this.m_hasLastEngineTime = false;
+      this.m_remote.OnIdle(this.GetGameInstance(), this.m_settings.idlePollInterval);
       this.CarryOutIntent();
       return;
     }
