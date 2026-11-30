@@ -39,6 +39,9 @@ cmake -S plugin -B build/plugin-tests -DCYBERCROSS_BUILD_PLUGIN=OFF -DCYBERCROSS
 cmake --build build/plugin-tests && ctest --test-dir build/plugin-tests --output-on-failure
 ```
 
+CI runs the format check and the lints with the Rust version named in
+`.github/workflows/ci.yml`; a newer compiler may report lints that CI does not.
+
 Scripts: `tools/check-scripts.sh` (needs a game install; see
 [docs/BUILDING.md](docs/BUILDING.md)). Installers: run `tools/install.sh --dry-run`
 against a throwaway folder tree before changing it.

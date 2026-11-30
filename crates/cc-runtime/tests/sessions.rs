@@ -256,12 +256,10 @@ fn when_the_host_leaves_the_guests_get_the_host_left_error() {
         (1..3).all(|i| w.peers[i].saw_state(abi::STATE_OFFLINE).is_some())
     }));
     assert!((1..3).all(|i| w.peers[i].client.state() == abi::STATE_OFFLINE));
-    for i in 1..3 {
-        let e = w.peers[i]
-            .saw_state(abi::STATE_OFFLINE)
-            .expect("offline event");
+    for peer in &w.peers[1..3] {
+        let e = peer.saw_state(abi::STATE_OFFLINE).expect("offline event");
         assert_eq!(e.u32s[1], abi::ERR_HOST_LEFT as u32);
-        assert_eq!(w.peers[i].client.last_error(), abi::ERR_HOST_LEFT);
+        assert_eq!(peer.client.last_error(), abi::ERR_HOST_LEFT);
     }
 }
 
