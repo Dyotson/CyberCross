@@ -92,8 +92,13 @@ pub(crate) fn spawn_reader(
         .name("cybercross-recv".to_owned())
         .spawn(move || {
             let mut buf = [0u8; MAX_DATAGRAM + 64];
+            let mut failures = 0u32;
             while !stop.load(Ordering::Relaxed) {
-                match socket.recv_from(&mut buf) {
+                let received = socket.recv_from(&mut buf);
+                if received.is_ok() {
+                    failures = 0;
+                }
+                match received {
                     Ok((n, src)) => {
                         let at = Instant::now();
                         if n == 0 || n > MAX_DATAGRAM {
@@ -122,8 +127,46 @@ pub(crate) fn spawn_reader(
                                 | io::ErrorKind::ConnectionRefused
                                 | io::ErrorKind::Interrupted
                         ) => {}
-                    Err(_) => thread::sleep(Duration::from_millis(20)),
+                    // An oversized datagram is consumed by the failed call; nothing is wrong
+                    // with the socket, so there is no reason to pause.
+                    Err(e) if is_oversize(&e) => {}
+                    Err(_) => {
+                        failures = failures.saturating_add(1);
+                        if let Some(pause) = error_pause(failures) {
+                            thread::sleep(pause);
+                        }
+                    }
                 }
             }
         })
+}
+
+/// Windows (and Wine) fail a receive with `WSAEMSGSIZE` when a datagram is larger than the
+/// buffer; the datagram is gone and the socket is fine.
+fn is_oversize(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(10040)
+}
+
+/// How long the reader waits after `failures` receive errors in a row. A few stray errors
+/// cost nothing; an error that keeps coming (a closed or broken socket) must not spin.
+fn error_pause(failures: u32) -> Option<Duration> {
+    (failures > 8).then(|| Duration::from_millis(20))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn isolated_receive_errors_do_not_sleep_but_a_run_of_them_does() {
+        assert!((1..=8).all(|n| error_pause(n).is_none()));
+        assert_eq!(error_pause(9), Some(Duration::from_millis(20)));
+        assert_eq!(error_pause(u32::MAX), Some(Duration::from_millis(20)));
+    }
+
+    #[test]
+    fn a_message_size_error_is_recognised() {
+        assert!(is_oversize(&io::Error::from_raw_os_error(10040)));
+        assert!(!is_oversize(&io::Error::from(io::ErrorKind::Other)));
+    }
 }

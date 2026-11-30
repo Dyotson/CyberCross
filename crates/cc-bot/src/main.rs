@@ -68,15 +68,44 @@ fn say(start: Instant, text: &str) {
 
 fn run(o: &Options) -> ExitCode {
     let temporary = o.data_dir.is_none();
-    let dir: PathBuf = o
-        .data_dir
-        .clone()
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("cc-bot-{}", std::process::id())));
+    let dir: PathBuf = match &o.data_dir {
+        Some(d) => d.clone(),
+        None => match private_temp_dir(&std::env::temp_dir()) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("cc-bot: cannot create a temporary directory: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
     let code = session(o, &dir);
     if temporary {
         let _ = std::fs::remove_dir_all(&dir);
     }
     code
+}
+
+/// Creates a new directory under `base` that only the current user can use. The name is not
+/// guessable and an existing entry of that name is never reused, so nobody can plant a
+/// directory or a link there beforehand.
+fn private_temp_dir(base: &std::path::Path) -> std::io::Result<PathBuf> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let mut last = std::io::Error::other("no free name");
+    for attempt in 0..64u32 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let mixed = nanos.rotate_left(attempt % 64) ^ (u128::from(std::process::id()) << 64);
+        let dir = base.join(format!("cc-bot-{:x}", mixed));
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = e,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last)
 }
 
 fn session(o: &Options, dir: &std::path::Path) -> ExitCode {
@@ -230,4 +259,35 @@ fn target_position(client: &Client, mode: &Mode) -> Option<[f32; 3]> {
         Mode::Host => views.first(),
     }?;
     v.has_state.then_some(v.pos)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::private_temp_dir;
+
+    #[test]
+    fn the_temporary_directory_is_new_and_private() {
+        let base = std::env::temp_dir().join(format!("cc-bot-test-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let a = private_temp_dir(&base).unwrap();
+        let b = private_temp_dir(&base).unwrap();
+        assert_ne!(a, b);
+        assert!(a.is_dir() && b.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&a).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "mode {mode:o}");
+        }
+        // A directory or link that is already there is never reused.
+        #[cfg(unix)]
+        {
+            let target = base.join("victim");
+            std::fs::write(&target, b"keep").unwrap();
+            let planted = base.join("planted");
+            std::os::unix::fs::symlink(&target, &planted).unwrap();
+            assert!(std::fs::DirBuilder::new().create(&planted).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

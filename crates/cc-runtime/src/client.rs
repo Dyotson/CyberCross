@@ -837,7 +837,8 @@ impl Client {
 
     /// Appends a line to the log on behalf of the scripts.
     pub fn log_line(&self, level: u32, text: &str) {
-        self.logger.log(Level::from_number(level), "script", text);
+        let text = redact_invites(text);
+        self.logger.log(Level::from_number(level), "script", &text);
     }
 
     /// The `CC_ABI_VERSION` this core implements.
@@ -850,4 +851,33 @@ impl Drop for Client {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+/// Replaces every word of `text` that is an invite (the code, with or without a hub or host
+/// address) with `<invite>`, so a message shown to the player never puts the secret in the log.
+fn redact_invites(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let start = rest
+            .find(|c: char| !c.is_whitespace())
+            .unwrap_or(rest.len());
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let word = &rest[..end];
+        let core = word
+            .trim_start_matches(['(', '"', '\'', '<'])
+            .trim_end_matches(['.', ',', ';', ':', '!', ')', '"', '\'', '>']);
+        let lead = word.len() - word.trim_start_matches(['(', '"', '\'', '<']).len();
+        if !core.is_empty() && Invite::parse(core).is_ok() {
+            out.push_str(&word[..lead]);
+            out.push_str("<invite>");
+            out.push_str(&word[lead + core.len()..]);
+        } else {
+            out.push_str(word);
+        }
+        rest = &rest[end..];
+    }
+    out
 }

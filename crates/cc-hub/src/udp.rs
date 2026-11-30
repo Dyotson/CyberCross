@@ -75,8 +75,13 @@ fn spawn_reader(
 ) -> JoinHandle<()> {
     thread::spawn(move || {
         let mut buf = [0u8; RECV_BUFFER];
+        let mut failures = 0u32;
         while !stop.load(Ordering::Relaxed) {
-            match socket.recv_from(&mut buf) {
+            let received = socket.recv_from(&mut buf);
+            if received.is_ok() {
+                failures = 0;
+            }
+            match received {
                 Ok((n, src)) => {
                     let _ = tx.try_send(Packet {
                         src,
@@ -90,9 +95,19 @@ fn spawn_reader(
                     ) => {}
                 // Windows reports ICMP port unreachable from an earlier send this way.
                 Err(e) if e.kind() == io::ErrorKind::ConnectionReset => {}
+                // Windows fails a receive with WSAEMSGSIZE for a datagram larger than the
+                // buffer. The datagram is gone and the socket is fine.
+                Err(e) if e.raw_os_error() == Some(10040) => {}
                 Err(e) => {
-                    log::warn!("receive failed: {e}");
-                    thread::sleep(Duration::from_millis(50));
+                    // A stray error costs nothing; only a run of them is logged and slowed
+                    // down, so a sender cannot make the reader sleep or fill the log.
+                    failures = failures.saturating_add(1);
+                    if failures > 8 {
+                        if failures == 9 {
+                            log::warn!("receive failed: {e}");
+                        }
+                        thread::sleep(Duration::from_millis(50));
+                    }
                 }
             }
         }

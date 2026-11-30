@@ -144,9 +144,15 @@ fn hub_holds_its_invariants_under_random_traffic() {
                     body: RequestBody::Hello,
                 }
                 .encode(&mut v);
-                // Cookies rotate, so refresh ours now and then.
+                // Cookies rotate, so refresh ours now and then. A source that has used up
+                // its own cookie-less budget gets no answer and keeps the old cookie.
                 if rng.below(20) == 0 {
-                    cookies[si] = net.cookie(src);
+                    let out = net.request(src, [0; 8], RequestBody::Hello);
+                    if let Some(Response::Cookie { cookie, .. }) =
+                        out.first().map(|o| Response::decode(&o.data).unwrap())
+                    {
+                        cookies[si] = cookie;
+                    }
                 }
                 v
             }

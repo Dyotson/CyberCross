@@ -280,3 +280,54 @@ fn the_log_never_holds_the_invite_and_shows_addresses_only_at_debug() {
     assert!(text.contains("127.0.0.1"), "{text}");
     assert!(!text.to_uppercase().contains(&code2), "{text}");
 }
+
+#[test]
+fn script_log_lines_never_carry_an_invite() {
+    let mut host = Peer::new("Host");
+    assert_eq!(host.client.host(), abi::OK);
+    let invite = host.client.invite();
+    let code: String = invite.split('@').next().unwrap().replace('-', "");
+    host.client
+        .log_line(2, &format!("Hosting. Invite copied: {invite}"));
+    host.client
+        .log_line(2, &format!("again ({}).", invite.to_lowercase()));
+    host.client.log_line(2, "Ordinary message stays intact");
+    let text = host.log_text();
+    assert!(
+        !text.to_uppercase().contains(&code),
+        "invite in the log:\n{text}"
+    );
+    assert!(!text.to_uppercase().replace('-', "").contains(&code));
+    assert!(text.contains("Invite copied: <invite>"), "{text}");
+    assert!(text.contains("Ordinary message stays intact"));
+}
+
+#[test]
+fn a_settings_file_that_is_not_utf8_is_read_and_left_alone() {
+    let dir = TempDir::new("cfg-latin1");
+    let path = dir.0.join(FILE_NAME);
+    let mut bytes = b"install_id = 0102030405060708090a0b0c0d0e0f10\nname = Zo".to_vec();
+    bytes.push(0xEB); // e with a diaeresis in Latin-1
+    bytes.extend_from_slice(b"\nport = 31000\n");
+    fs::write(&path, &bytes).unwrap();
+    let (cfg, _) = Config::load(&dir.0);
+    assert_eq!(cfg.values().port, 31000);
+    assert_eq!(cfg.values().install_id[0], 1);
+    assert_eq!(cfg.values().install_id[15], 16);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
+fn a_settings_path_that_cannot_be_read_is_not_overwritten() {
+    let dir = TempDir::new("cfg-unreadable");
+    // A directory where the file should be: reading it fails with something other than
+    // "not found".
+    fs::create_dir(dir.0.join(FILE_NAME)).unwrap();
+    let (cfg, messages) = Config::load(&dir.0);
+    assert!(
+        messages.iter().any(|m| m.contains("cannot read")),
+        "{messages:?}"
+    );
+    assert!(dir.0.join(FILE_NAME).is_dir());
+    assert_eq!(cfg.values().port, 27078);
+}

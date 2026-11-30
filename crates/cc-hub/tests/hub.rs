@@ -648,3 +648,24 @@ fn punch_and_unknown_kinds_are_ignored() {
         .send(addr(1, 1), &vec![proto::KIND_HUB_REQ; 1201])
         .is_empty());
 }
+
+#[test]
+fn one_source_cannot_use_up_the_cookie_budget_of_others() {
+    let mut net = Net::new();
+    let mut hello = Vec::new();
+    Request {
+        cookie: [0; 8],
+        body: RequestBody::Hello,
+    }
+    .encode(&mut hello);
+    let attacker = addr(1, 4000);
+    let answered = (0..5000)
+        .filter(|_| !net.send(attacker, &hello).is_empty())
+        .count();
+    assert!(answered <= 100, "{answered} answers to one source");
+    // Other addresses still get a cookie while the flood goes on.
+    for i in 2..20u8 {
+        assert_eq!(net.send(addr(i, 4000), &hello).len(), 1, "source {i}");
+    }
+    assert!(net.hub.stats().rate_limited >= 4900);
+}

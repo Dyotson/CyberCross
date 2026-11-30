@@ -9,7 +9,9 @@
 //! sources by [`HubConfig::max_sources`], and everything else is a fixed size. All of
 //! them expire, so no input can make memory grow without limit.
 
+use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
+use std::hash::BuildHasher;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
@@ -229,6 +231,9 @@ fn ct_eq(a: &Cookie, b: &Cookie) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// Slots of the per-source cookie-less budget.
+const SOURCE_SLOTS: usize = 4096;
+
 /// The hub state machine.
 pub struct Hub {
     cfg: HubConfig,
@@ -238,6 +243,10 @@ pub struct Hub {
     rooms: HashMap<u64, Room>,
     sources: HashMap<IpAddr, Source>,
     unverified: Bucket,
+    /// Cookie-less budget of each source, in fixed slots chosen by a keyed hash of the
+    /// address, so tracking costs no memory that an attacker can grow.
+    unverified_sources: Vec<Bucket>,
+    slot_hasher: RandomState,
     last_maintenance: Duration,
     last_source_purge: Duration,
     stats: HubStats,
@@ -261,6 +270,11 @@ impl Hub {
             rooms: HashMap::new(),
             sources: HashMap::new(),
             unverified,
+            unverified_sources: vec![
+                Bucket::full(f64::from(cfg.requests_per_sec), now);
+                SOURCE_SLOTS
+            ],
+            slot_hasher: RandomState::new(),
             last_maintenance: now,
             last_source_purge: now,
             stats: HubStats::default(),
@@ -378,6 +392,14 @@ impl Hub {
 
         let verified = header.op != op::HELLO && self.cookie_valid(src, &header.cookie);
         if !verified {
+            // A source is held to its own share first, so one address cannot empty the
+            // budget that every other address depends on.
+            let slot = self.slot_hasher.hash_one(source_key(src.ip())) as usize % SOURCE_SLOTS;
+            let own = f64::from(self.cfg.requests_per_sec);
+            if !self.unverified_sources[slot].take(now, 1.0, own, own) {
+                self.stats.rate_limited += 1;
+                return;
+            }
             let rate = f64::from(self.cfg.unverified_per_sec);
             if !self.unverified.take(now, 1.0, rate, rate) {
                 self.stats.rate_limited += 1;

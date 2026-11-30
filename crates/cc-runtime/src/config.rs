@@ -231,11 +231,14 @@ impl Config {
     pub fn load(dir: &Path) -> (Config, Vec<String>) {
         let path = dir.join(FILE_NAME);
         let mut messages = Vec::new();
-        let text = match fs::read_to_string(&path) {
-            Ok(t) => t,
+        // A file in another encoding is still read, so it is neither lost nor replaced.
+        let mut readable = true;
+        let text = match fs::read(&path) {
+            Ok(b) => String::from_utf8_lossy(&b).into_owned(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
             Err(e) => {
                 messages.push(format!("cannot read {FILE_NAME}: {e}"));
+                readable = false;
                 String::new()
             }
         };
@@ -277,7 +280,8 @@ impl Config {
             cfg.put(KEY_INSTALL_ID, hex(&id));
             dirty = true;
         }
-        if dirty {
+        // A file that exists but cannot be read is never written over.
+        if dirty && readable {
             if let Err(e) = fs::create_dir_all(dir).and_then(|()| cfg.save()) {
                 messages.push(format!("cannot write {FILE_NAME}: {e}"));
             }
