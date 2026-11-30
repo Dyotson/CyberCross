@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: Core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - name: Format
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+
+  plugin-tests:
+    name: Plugin tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S plugin -B build/plugin-tests -DCYBERCROSS_BUILD_PLUGIN=OFF -DCYBERCROSS_PLUGIN_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build/plugin-tests
+      - name: Test
+        run: ctest --test-dir build/plugin-tests --output-on-failure
+
+  plugin-windows:
+    name: Plugin (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S plugin -B build/plugin -A x64
+      - name: Build
+        run: cmake --build build/plugin --config Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-windows
+          path: build/plugin/Release/CyberCross.dll
+          if-no-files-found: error
+
+  plugin-macos:
+    name: Plugin (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S plugin -B build/plugin -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build/plugin
+      - name: Inspect
+        run: |
+          file build/plugin/CyberCross.dylib
+          codesign -dv build/plugin/CyberCross.dylib
+          nm -gU build/plugin/CyberCross.dylib | grep -E ' _(Supports|Query|Main)$'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-macos
+          path: build/plugin/CyberCross.dylib
+          if-no-files-found: error

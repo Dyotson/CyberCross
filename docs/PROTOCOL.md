@@ -85,7 +85,12 @@ the invite, and everything the peers say to each other is sealed (section 6).
 and the previous one. `cookie = first 8 bytes of BLAKE2s-MAC(secret, client ip || port)`.
 A request without a valid cookie gets only a `COOKIE` response, and requests shorter than
 32 bytes are dropped, so the hub never answers an unverified address with more bytes than
-it received. Clients pad `HELLO` with zeros to 32 bytes.
+it received. Clients pad every request with zeros to at least 32 bytes, and the hub ignores
+bytes after the last field of a request. The cookie is checked before the body is read;
+requests with an unknown `op` are dropped.
+
+The hub treats an IPv4-mapped IPv6 address as the IPv4 address it stands for, in cookies,
+in its tables and in the addresses it reports.
 
 | Op | Request body | Response |
 | --- | --- | --- |
@@ -106,7 +111,12 @@ four. `observed` is the public address the hub saw the request come from.
 - **JOIN.** The hub gives the guest a non-zero `link`, unique within the room, tells the
   guest where the host is, and sends the host a `PEER` notice with the guest's addresses.
   The guest repeats `JOIN` every 10 seconds while it wants the relay; a repeat from the
-  same address keeps its `link`. A link lives 30 seconds past its last refresh.
+  same address keeps its `link`, and the hub sends `PEER` again each time so a lost notice
+  repairs itself. A link lives 30 seconds past its last refresh. A room accepts
+  `max_players - 1` links.
+- **Versions.** The hub refuses a `wire_version` of 0 or one newer than it knows with
+  error 5. It does not compare the host's version with the guest's; the peers settle that
+  between themselves (section 9).
 - **LEAVE.** With `link = 0` and the right token, the host closes the room. With a
   non-zero `link`, sent from that link's address, the guest releases it.
 
@@ -137,19 +147,28 @@ prologue `"CyberCross" || wire_version:2 || room_id:8`.
 - `HS_RESP = [0x11][init_conn:4][resp_conn:4][noise message 2]`, payload `Welcome`.
 
 `init_conn` and `resp_conn` are random non-zero connection ids chosen by each side for the
-packets it wants to *receive*. Because the first Noise message is already keyed by `psk`,
+packets it wants to *receive*. The `wire_version` in the prologue is the one in the
+`HS_INIT` header, so a host can answer a guest that speaks another version. Because the first Noise message is already keyed by `psk`,
 a host discards an `HS_INIT` from anyone without the invite after one hash and one AEAD
 check, without doing a key exchange and without replying.
 
 The guest repeats `HS_INIT` (the same bytes) on every candidate path every 250 ms, backing
 off to one second, for ten seconds. The host answers a repeated `HS_INIT` with the same
-`HS_RESP` it sent before. A `Welcome` with a non-zero status ends the attempt.
+`HS_RESP` it sent before, for 60 seconds. After that it remembers the handshake's
+ephemeral key for the rest of the session and ignores it, so a recorded `HS_INIT` cannot
+be replayed later to occupy a place.
+
+A host that refuses a guest still answers, with `resp_conn = 0` and a `Welcome` whose
+status says why; no connection exists afterwards. The host treats an accepted guest as
+present only once the guest's first `DATA` packet has arrived.
 
 ### 6.2 Data packets
 
-`DATA = [0x12][dst_conn:4][counter:8][ciphertext]`. The 13 header bytes are the
-associated data. The key is the Noise transport key for that direction and the nonce is
-`counter`, which starts at zero and increases by one per packet. A receiver drops packets
+`DATA = [0x12][dst_conn:4][counter:8][ciphertext]`. The cipher is ChaCha20-Poly1305 with
+the Noise transport key for that direction (the first key of the Noise split protects
+guest-to-host packets, the second host-to-guest). The 13 header bytes are the associated
+data. The 12-byte nonce is four zero bytes followed by `counter`, which starts at zero and
+increases by one per packet. A receiver drops packets
 whose counter it has already seen or that fall more than 2048 behind the highest one.
 `dst_conn` identifies the connection whatever address the packet arrives from, which is
 what lets a connection move between the relay and a direct path.
@@ -168,8 +187,9 @@ Plaintext: `[flags:1][ack_base:4][ack_bits:4]` then zero or more frames.
 | `0x04 PONG` | `[id:4]` | |
 | `0x05 CLOSE` | `[reason:1]` | the sender has closed the connection |
 
-Reliable channels are 0 to 3 with independent 16-bit sequence numbers, at most 512
-messages in flight each. A packet is declared lost when a packet sent at least three
+Reliable channels are 0 to 3 with independent 16-bit sequence numbers. A message may be
+sent only while its sequence number is less than 512 ahead of the oldest unacknowledged
+one on its channel. A packet is declared lost when a packet sent at least three
 later has been acknowledged, or after the retransmission timeout
 (`srtt + 4 × rttvar`, clamped to 100 ms to 2 s); its reliable frames are sent again in a
 new packet. A connection that has more than 4096 reliable messages or 1 MiB queued is
@@ -178,13 +198,21 @@ closed. Packets carrying reliable frames or a `PING` are acknowledged within 20 
 An idle connection sends a `PING` every second. A connection that receives nothing valid
 for 15 seconds is closed.
 
+An authenticated packet that contains a truncated frame, an unknown frame type, a channel
+above 3, a message longer than `MAX_MESSAGE` or a reliable sequence number 512 or more
+ahead of the next expected one closes the connection with reason 2. Frames cannot be
+skipped, so a new frame type needs a new `WIRE_VERSION`.
+
 Close reasons: `0` normal, `1` timeout, `2` protocol error, `3` kicked, `4` session
 ended, `5` overflow.
 
 ### 6.3 Paths
 
 A path is either a direct address or the relay link. A path is *valid* while an
-authenticated packet has arrived on it in the last five seconds. A peer sends on the best
+authenticated packet has arrived on it in the last five seconds. Receiving alone does not
+make a peer start sending on a new path: it first needs an answer on that path to
+something it sent there (a `PONG`, or an acknowledgement of a packet that went out on it),
+so a copied packet cannot steer a session to another address. A peer sends on the best
 valid path, preferring direct over relay and lower round-trip time among direct paths. It
 probes each other known path with a `PING` once a second (direct candidates for 30 seconds
 after learning them, the relay every five seconds for as long as the session lasts). If
@@ -235,7 +263,9 @@ reports `0` (headless tools).
 | `0x0C` | `Marker` | `from:u8, kind:u8, pos:3×f32` | any |
 | `0x0D` | `Appearance` | `id:u8, body:u8, record:u64` | any |
 
-Player ids are 1 for the host and 2 to 8 for guests. `item` and `record` are TweakDB ids
+Player ids are 1 for the host and 2 to 8 for guests; every id field must hold one of
+those, so a guest fills in its own id even though the host overwrites it. `Health.percent`
+is 0 to 100. `item` and `record` are TweakDB ids
 as 64-bit numbers; receivers look them up in their own game data and ignore ids they do
 not have. `Hit.flags`: bit 0 headshot, bit 1 melee, bit 2 explosive. `Health.state`:
 0 alive, 1 downed, 2 dead. `Settings.flags`: bit 0 friendly fire, bit 1 host clock.
@@ -291,7 +321,11 @@ Every decoder checks lengths before reading and rejects trailing bytes. In addit
 - Names and chat must be valid UTF-8 without control characters (below `0x20`, `0x7F`) or
   bidirectional overrides (`U+202A` to `U+202E`, `U+2066` to `U+2069`), and must not be
   empty after trimming.
-- Ids must name a player in the session. Enum fields must hold a defined value.
+- Ids must name a player in the session. Enum fields must hold a defined value, and flag
+  fields with defined bits (`Hit.flags`, `Settings.flags`, `PlayerState.flags`) must not
+  have others set; a new flag therefore needs a new `WIRE_VERSION`. `Hit.damage` must not
+  be negative. `VehicleState.rot` must be within a quarter of unit length.
+- `WorldTime` is a host-only message like `PeerJoined`, `PeerLeft`, `Kick` and `Settings`.
 - A guest that sends a host-only message, or a known message that fails to decode, earns a
   strike. Eight strikes close its connection with reason 2. A guest applies the same rule
   to its host and leaves.

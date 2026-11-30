@@ -8,10 +8,10 @@ in the same session.
 
 ## Status
 
-Early development. **Nothing here is playable yet.** The repository currently holds the
-design: the architecture, the wire protocol, the security model and the interfaces between
-the parts. The implementation is landing component by component; `docs/ROADMAP.md` tracks
-what works.
+Early development. **Nothing here is playable yet.** The networking foundations (wire
+formats, encrypted transport, hub) are implemented and tested. The game plugin and the
+first scripts are written but have not run in a game yet, and the pieces that join them
+together are still being built. `docs/ROADMAP.md` tracks what works.
 
 ## The idea
 
@@ -35,6 +35,7 @@ with an invite, and there are no accounts, no central server and no extra game s
 - [Wire protocol](docs/PROTOCOL.md)
 - [Security model](docs/SECURITY.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Credits](docs/CREDITS.md)
 
 ## Acknowledgements
 

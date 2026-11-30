@@ -52,14 +52,15 @@ network.
 <game>/red4ext/plugins/CyberCross/
     CyberCross.dll | CyberCross.dylib         the plugin
     lib/cybercross_core.dll | libcybercross_core.dylib   the core
-    scripts/*.reds                            registered with the loader by the plugin
+    Scripts/*.reds                            compiled only when the plugin is loaded
     cybercross.cfg, cybercross.log            created on first run
 ```
 
 The core sits one directory deeper than the plugin because the loaders treat every
-library next to a plugin as a plugin. The scripts ship inside the plugin folder and are
-handed to the script compiler by the plugin, so they are only compiled when the plugin
-that implements their native functions is actually loaded.
+library next to a plugin as a plugin. The scripts ship inside the plugin folder so that
+they are only compiled when the plugin that implements their native functions is actually
+loaded: on Windows the plugin hands the folder to the loader, and on macOS the loader's
+launcher picks up a plugin's `Scripts` folder itself (the capital S matters there).
 
 ## Session model
 
