@@ -1,7 +1,6 @@
 module CyberCross.Remote
 
 import CyberCross.*
-import CyberCross.Native.*
 
 // Where a spawn request stands.
 public func PuppetState_Pending() -> Int32 { return 0; }

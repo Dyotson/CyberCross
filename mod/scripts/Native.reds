@@ -4,7 +4,11 @@
 //
 // These declarations and the plugin's registrations must match exactly: name, parameter
 // order, parameter types and return type.
-module CyberCross.Native
+//
+// They are declared at global scope on purpose. Inside a module the compiler stores a
+// native under its qualified name ("Some.Module.CC_IsReady"), while the plugin registers
+// the bare name, and the game binds the two by name. The CC_ prefix keeps them apart
+// from everything else.
 
 // True once the plugin has loaded the core and the core has started.
 public native func CC_IsReady() -> Bool

@@ -1,7 +1,5 @@
 module CyberCross
 
-import CyberCross.Native.*
-
 // One event taken from the core, with the slots its type defines already read. Slots a
 // type does not define read as zero.
 public class CCEvent extends IScriptable {

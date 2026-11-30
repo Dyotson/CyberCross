@@ -14,6 +14,7 @@ public class CCText extends IScriptable {
   public static func LoadSaveFirst() -> String { return "Load a save first"; }
   public static func NotHosting() -> String { return "There is no invite: you are not hosting"; }
   public static func NotGuest() -> String { return "You are not in a session as a guest"; }
+  public static func LeaveVehicleFirst() -> String { return "Leave the vehicle first"; }
   public static func HostPositionUnknown() -> String { return "The host's position is not known yet"; }
   public static func NotInSession() -> String { return "You are not in a session"; }
 
@@ -25,12 +26,16 @@ public class CCText extends IScriptable {
     return s"Joined, \(players) players, \(pingMs) ms";
   }
 
-  public static func HostingInviteCopied(invite: String) -> String {
-    return s"Hosting. Invite copied: \(invite)";
+  public static func HostingInviteCopied() -> String { return "Hosting. The invite is on the clipboard"; }
+  public static func InviteCopied() -> String { return "The invite is on the clipboard"; }
+
+  // Shown only when the clipboard cannot be reached, so the invite can be typed off the screen.
+  public static func HostingInviteShown(invite: String) -> String {
+    return s"Hosting. Invite: \(invite)";
   }
 
-  public static func InviteCopied(invite: String) -> String {
-    return s"Invite copied: \(invite)";
+  public static func InviteShown(invite: String) -> String {
+    return s"Invite: \(invite)";
   }
 
   public static func PlayerJoined(name: String) -> String { return s"\(name) joined"; }

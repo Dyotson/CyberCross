@@ -1,7 +1,5 @@
 module CyberCross
 
-import CyberCross.Native.*
-
 // Writes a line to cybercross.log through the core. Does nothing while the core is not up.
 public func CCLog(level: Uint32, text: String) {
   CC_Log(level, text);

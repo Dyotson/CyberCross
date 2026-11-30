@@ -6,14 +6,17 @@ about the other players into characters standing in the player's own world. They
 touch the network: everything they know about it comes through the `CC_*` native functions
 declared in `scripts/Native.reds`, which the plugin forwards to the core library.
 
-Nothing here is saved. No field is `persistent`, no fact or quest state is written, no
-keybind is added, and every spawned character is removed when the session ends or the
-player leaves the world.
+Nothing here is saved by the mod itself. No field is `persistent`, no fact or quest state is
+written, no keybind is added, and every spawned character is removed when the session ends
+or the player leaves the world. One exception comes from the game: with the host clock on,
+a guest's game time is moved to the host's time, and the game keeps the time of day in the
+save, so a save made during or after a session carries the host's time.
 
 ## Files
 
 All files are in `scripts/`, in the module `CyberCross` (the puppet code is in
-`CyberCross.Remote`, the native declarations in `CyberCross.Native`).
+`CyberCross.Remote`). The native declarations are at global scope, because the game binds
+a native to the plugin's function by name and the plugin registers the bare names.
 
 | File | Role |
 | --- | --- |
@@ -182,9 +185,10 @@ without its target logic, which would need a threat in the character's target tr
 that would invite the character's own combat logic to fight. The puppet is not turned toward the target;
 its weapon arm follows whatever its stock animation does.
 
-**No damage from remote fire, ever.** `DamageSystem.PreProcess` is wrapped. After the
-original has run, a hit whose instigator is one of the mod's characters is dropped by returning
-`false`, so the game neither deals damage nor reacts, whoever it lands on. A hit on one of the
+**No damage from remote fire, ever.** `DamageSystem.PreProcess` is wrapped. A hit whose
+instigator is one of the mod's characters is dropped by returning `false` before the original
+runs (so the game's preparation of the hit, dodge and mitigation included, never touches the
+player for it), so the game neither deals damage nor reacts, whoever it lands on. A hit on one of the
 mod's characters gets `DealNoDamage`, in every mode and in addition to the invulnerable god
 mode the characters spawn with.
 
@@ -208,7 +212,10 @@ is sent as "downed". On the other side the puppet's health pool is set to the pe
 (never below 1), so it shows on a scan or health bar. A dead player is shown by removing the
 puppet's god mode and killing it (retried for up to 120 frames, because the god mode comes
 off a little later), the body stays where it fell, and when the player is alive again the
-puppet is replaced by a new one. Nothing else ever kills a puppet.
+puppet is replaced by a new one. Nothing else kills a puppet on purpose; a puppet found dead
+while its player is alive (killed by something outside the mod) is replaced at once. The
+body of a dead player is stripped of the weapon the other player chose first, so it cannot
+be looted. Ragdolling without death is not looked at.
 
 ## Markers
 
@@ -261,7 +268,7 @@ The first-round numbers (radii, speeds, intervals) are described next to their f
   to a puppet marks it as applied first, so a failing apply is not retried each frame (the
   one retry, killing a puppet to show a dead player, is capped at 120 frames).
 * Every wrapped method calls its original on every path. The only call that is not passed
-  on is the dropped hit from one of the mod's characters, which still runs the original
+  on is the dropped hit from one of the mod's characters, which no longer runs the original
   `PreProcess` first.
 * When the core is not loaded (`CC_IsReady()` false) the session system returns after one
   native call, the hooks find no active session and pass everything through, the menus show a
@@ -339,10 +346,34 @@ Local sampling
   (2.3 and 5 m/s) that were not measured.
 * Seat indexes (the position of the seat in the vehicle record's seat list) and the vehicle
   angular velocity derived from successive orientations.
-* That the teleported flag, held for a tenth of a second, reaches the other players.
+* That the teleported flag reaches the other players. The sampler sets it for the one frame
+  in which the position jump was seen; the core latches the bit until a state carrying it
+  has gone out.
+
+Natives
+
+* That the engine binds the natives of `Native.reds` to the plugin's registrations. Both
+  use the bare names (`CC_IsReady`), the way the loader's own examples do, but it has not
+  been seen working. This is the first thing to confirm in a running game: if it fails,
+  the mod does nothing or the game refuses to start.
 
 Puppets
 
+* What `PreventionSpawnSystem.RequestUnitSpawn` returns when it refuses a request. The game's
+  own callers ignore the value, so no failure value is known; the spawner keeps the
+  returned id as the ticket's id whatever it is. If a refusal returns an id the engine also
+  uses for a real request, the wrapper of `SpawnRequestFinished` could swallow that result.
+* That `TransactionSystem.RemoveItem` before the kill is enough to keep the weapon out of
+  the body's loot.
+* That `DamageSystem.PreProcess` already finds `attackComputed` set on the synthetic hit.
+  When it is not, the relayed number is not put in and the hit runs with the attack
+  record's own damage.
+* That the per-frame cost of the loop (a new frame callback every frame, `GetMountedSlotName`
+  while mounted, repeated blackboard lookups) is acceptable. Not measured.
+* That "go to host" is safe while seated: it is refused with a message while the player is
+  mounted in a vehicle.
+* That `SetGameTimeBySeconds` is safe to call (it is skipped while paused, in combat and in
+  a scene), and what time-gated quest logic does when the time jumps, including backwards.
 * That `PreventionSpawnSystem.RequestUnitSpawn` works for a non-police record, when no wanted
   level is active, and at an arbitrary position. It may refuse positions off the navmesh or
   in view of the player.

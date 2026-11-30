@@ -1,7 +1,5 @@
 module CyberCross
 
-import CyberCross.Native.*
-
 // Reads the local player and hands the result to the core. Fields the core already holds
 // with the same value are not sent again, because each push is a native call.
 public class LocalPlayerSampler extends IScriptable {
@@ -124,8 +122,9 @@ public class LocalPlayerSampler extends IScriptable {
     let mounted: Bool = false;
     let driving: Bool = false;
     if IsDefined(blackboard) {
-      mounted = blackboard.GetBool(GetAllBlackboardDefs().PlayerStateMachine.MountedToVehicle);
-      driving = blackboard.GetBool(GetAllBlackboardDefs().PlayerStateMachine.MountedToVehicleInDriverSeat);
+      let defs: ref<AllBlackboardDefinitions> = GetAllBlackboardDefs();
+      mounted = blackboard.GetBool(defs.PlayerStateMachine.MountedToVehicle);
+      driving = blackboard.GetBool(defs.PlayerStateMachine.MountedToVehicleInDriverSeat);
     }
     this.UpdateVehicle(player, game, mounted);
 

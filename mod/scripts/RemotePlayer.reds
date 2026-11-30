@@ -1,7 +1,6 @@
 module CyberCross.Remote
 
 import CyberCross.*
-import CyberCross.Native.*
 
 // Lets the mod recognise its own puppets. Zero on every other character. The field lives
 // only in memory and is never saved.

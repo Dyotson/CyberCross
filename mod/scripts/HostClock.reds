@@ -1,7 +1,5 @@
 module CyberCross
 
-import CyberCross.Native.*
-
 // Keeps every guest's time of day on the host's. The host announces its game time every few
 // seconds; a guest sets its own clock when the two drift apart. Nothing happens unless the
 // session flags say the host clock is on.
@@ -71,10 +69,37 @@ public class HostClock extends CyberCrossModule {
     CC_SendCommit();
   }
 
+  // True while the local player is in combat or in a scene that takes control from them.
+  private func IsBusy(game: GameInstance) -> Bool {
+    let system: ref<PlayerSystem> = GameInstance.GetPlayerSystem(game);
+    if !IsDefined(system) {
+      return false;
+    }
+    let player: ref<PlayerPuppet> = system.GetLocalPlayerControlledGameObject() as PlayerPuppet;
+    if !IsDefined(player) {
+      return false;
+    }
+    let blackboard: ref<IBlackboard> = player.GetPlayerStateMachineBlackboard();
+    if !IsDefined(blackboard) {
+      return false;
+    }
+    let defs: ref<AllBlackboardDefinitions> = GetAllBlackboardDefs();
+    if blackboard.GetInt(defs.PlayerStateMachine.Combat) == EnumInt(gamePSMCombat.InCombat) {
+      return true;
+    }
+    let tier: Int32 = blackboard.GetInt(defs.PlayerStateMachine.HighLevel);
+    return tier >= EnumInt(gamePSMHighLevel.SceneTier3) && tier <= EnumInt(gamePSMHighLevel.SceneTier5);
+  }
+
   // Guest side: moves the clock to the host's time when the difference is worth correcting.
   private func Apply(game: GameInstance, hostSeconds: Int32) {
     let timeSystem: ref<TimeSystem> = GameInstance.GetTimeSystem(game);
     if !IsDefined(timeSystem) || timeSystem.IsPausedState() {
+      return;
+    }
+    // Not while the player is in a scene or in combat; the host repeats its time, so the
+    // correction comes at the next announcement after that.
+    if this.IsBusy(game) {
       return;
     }
     if this.m_now - this.m_lastCorrection < this.m_settings.clockMinInterval {

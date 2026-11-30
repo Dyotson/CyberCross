@@ -1,6 +1,5 @@
 module CyberCross
 
-import CyberCross.Native.*
 import CyberCross.Remote.*
 
 // Shows the other players on the minimap, and on the world map where the game lists the

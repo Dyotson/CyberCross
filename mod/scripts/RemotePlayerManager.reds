@@ -1,7 +1,6 @@
 module CyberCross.Remote
 
 import CyberCross.*
-import CyberCross.Native.*
 
 // Keeps one RemotePlayer per player the core lists, decides who gets a puppet, and drives
 // the puppets every frame.

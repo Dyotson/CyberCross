@@ -1,13 +1,13 @@
 module CyberCross.Remote
 
 import CyberCross.*
-import CyberCross.Native.*
 
 // The character records remote players are shown as.
 //
 // This list is a placeholder for real appearance sync. The scripts cannot yet dress an NPC
 // like the remote player, so each body type maps to a short list of ordinary vanilla
-// characters instead. Every name below was checked against the installed game's TweakDB by its name hash.
+// citizens instead. Named characters of the story are deliberately not in it: a second
+// copy of one walking around, or dying, is not something a co-op mod should cause. Every name below was checked against the installed game's TweakDB by its name hash.
 // Earlier entries are preferred; later ones are fallbacks when a spawn keeps failing.
 // Records a peer may request (CC_F_RECORD) are accepted only when they appear here.
 public class PuppetRoster extends IScriptable {
@@ -16,7 +16,6 @@ public class PuppetRoster extends IScriptable {
     ArrayPush(list, t"Character.CitizenRichMaleCasual");
     ArrayPush(list, t"Character.CitizenBikerMale");
     ArrayPush(list, t"Character.CitizenAldecaldosMale");
-    ArrayPush(list, t"Character.Jackie");
     return list;
   }
 
@@ -25,8 +24,6 @@ public class PuppetRoster extends IScriptable {
     ArrayPush(list, t"Character.CitizenRichFemaleCasual");
     ArrayPush(list, t"Character.CitizenBikerFemale");
     ArrayPush(list, t"Character.CitizenAldecaldosFemale");
-    ArrayPush(list, t"Character.Judy");
-    ArrayPush(list, t"Character.Panam");
     return list;
   }
 

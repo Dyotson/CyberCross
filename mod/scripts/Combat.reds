@@ -1,6 +1,5 @@
 module CyberCross
 
-import CyberCross.Native.*
 import CyberCross.Remote.*
 
 // The TweakDB id, as the network number, of the weapon the player holds drawn. Zero for empty
@@ -367,11 +366,18 @@ public class CyberCrossCombat extends CyberCrossModule {
         other.holdPosition = true;
       } else {
         peer.deathTries += 1;
-        this.ShowDeath(system.GetGame(), puppet);
+        this.ShowDeath(system.GetGame(), puppet, peer);
       }
       return;
     }
     peer.deathTries = 0;
+    if puppet.IsDead() {
+      // Killed by something other than this module (a hit that ignores the god mode, a
+      // script): replace the body, the player is alive.
+      CCLog(CC_LOG_INFO(), s"combat: the character of player \(other.id) died on its own, replacing it");
+      system.GetRemotePlayers().Respawn(system.GetGame(), other.id);
+      return;
+    }
     if peer.healthApplied && peer.healthPercent == peer.appliedPercent {
       return;
     }
@@ -387,7 +393,16 @@ public class CyberCrossCombat extends CyberCrossModule {
   // The one place the mod lets one of its characters die. The god mode comes off first
   // because the game refuses to kill an invulnerable character; the body is removed when the
   // player is alive again, and nothing can hurt it in between.
-  private func ShowDeath(game: GameInstance, puppet: ref<ScriptedPuppet>) {
+  private func ShowDeath(game: GameInstance, puppet: ref<ScriptedPuppet>, peer: ref<CCPeerCombat>) {
+    // The weapon was chosen by the other player; the body must not carry it as loot.
+    let transactions: ref<TransactionSystem> = GameInstance.GetTransactionSystem(game);
+    if IsDefined(transactions) && peer.appliedWeapon != 0ul {
+      let item: ItemID = ItemID.FromTDBID(CC_ToTDBID(peer.appliedWeapon));
+      if transactions.HasItem(puppet, item) {
+        transactions.RemoveItemFromSlot(puppet, t"AttachmentSlots.WeaponRight", true);
+        transactions.RemoveItem(puppet, item, 1);
+      }
+    }
     let godMode: ref<GodModeSystem> = GameInstance.GetGodModeSystem(game);
     if IsDefined(godMode) {
       godMode.RemoveGodMode(puppet.GetEntityID(), gameGodModeType.Invulnerable, n"CyberCross");
@@ -475,14 +490,16 @@ public class CyberCrossCombat extends CyberCrossModule {
     if (ev.U32(1) & CC_HIT_HEADSHOT()) != 0u {
       hit.attackData.AddFlag(hitFlag.Headshot, n"CyberCross");
     }
+    // The pipeline has not caught up: drop this hit. Forgetting an older one would let its
+    // queued event run with the attack record's own damage instead of the relayed number.
+    if ArraySize(this.m_inHits) >= 32 {
+      CCLog(CC_LOG_WARN(), "combat: too many hits waiting, one dropped");
+      return;
+    }
     let pending: ref<CCIncomingHit> = new CCIncomingHit();
     pending.attack = hit.attackData;
     pending.damage = damage;
     ArrayPush(this.m_inHits, pending);
-    // A hit the pipeline never reaches must not wait forever.
-    if ArraySize(this.m_inHits) > 32 {
-      ArrayErase(this.m_inHits, 0);
-    }
     GameInstance.GetDamageSystem(system.GetGame()).QueueHitEvent(hit, player);
     CCLog(CC_LOG_INFO(), s"combat: hit from player \(ev.U32(0)) queued, damage \(damage)");
   }
@@ -590,7 +607,7 @@ protected final func OnEnter(stateContext: ref<StateContext>, scriptInterface: r
 }
 
 // The one gate every hit passes. Hits that come from one of our characters are dropped
-// after the game has prepared them, so they deal no damage and cause no reaction, whoever they
+// before the game prepares them, so they deal no damage and cause no reaction, whoever they
 // land on. Hits on one of our characters deal no damage either; with friendly fire on, the
 // damage the local player's attack would have done is sent to that character's player. Hits
 // that the combat module made from another player's damage get that damage put into them
@@ -619,12 +636,14 @@ private final func PreProcess(hitEvent: ref<gameHitEvent>, cache: ref<CacheData>
     hitEvent.attackComputed.SetAttackValues(values);
     hitEvent.attackComputed.SetAttackValue(relayed, gamedataDamageType.Physical);
   }
+  // A hit from one of our characters is dropped before the game prepares it, so none of the
+  // preparation (dodge, evasion, mitigation) touches the player for a hit that does nothing.
+  if relayed < 0.0 && IsDefined(hitEvent) && IsDefined(hitEvent.attackData) && !hitEvent.projectionPipeline && CCIsRemotePuppet(hitEvent.attackData.GetInstigator()) {
+    return false;
+  }
   let result: Bool = wrappedMethod(hitEvent, cache);
   if !result || relayed >= 0.0 || !IsDefined(hitEvent) || !IsDefined(hitEvent.attackData) || hitEvent.projectionPipeline {
     return result;
-  }
-  if CCIsRemotePuppet(hitEvent.attackData.GetInstigator()) {
-    return false;
   }
   let victim: ref<ScriptedPuppet> = hitEvent.target as ScriptedPuppet;
   if IsDefined(victim) && victim.cybercrossRemoteId != 0u {

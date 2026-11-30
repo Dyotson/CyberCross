@@ -1,6 +1,5 @@
 module CyberCross
 
-import CyberCross.Native.*
 import CyberCross.Remote.*
 
 // Re-arms the system's frame loop. Each callback carries the generation it was armed in,
@@ -242,9 +241,23 @@ public class CyberCrossSystem extends ScriptableSystem {
       this.Notify(CCText.NotHosting(), true);
       return false;
     }
-    CC_ClipboardSet(invite);
-    this.Notify(CCText.InviteCopied(invite), false);
+    this.AnnounceInvite(invite, false);
     return true;
+  }
+
+  // Puts the invite on the clipboard and says so. The invite is a secret: it is shown on
+  // screen only when the clipboard cannot be reached, and it never goes to the log.
+  private func AnnounceInvite(invite: String, justStarted: Bool) {
+    let seconds: Float = this.m_settings.messageSeconds;
+    if CC_ClipboardSet(invite) == CC_OK() {
+      let copied: String = justStarted ? CCText.HostingInviteCopied() : CCText.InviteCopied();
+      CCShowMessage(this.GetGameInstance(), copied, SimpleMessageType.Neutral, seconds);
+      CCLog(CC_LOG_INFO(), "the invite was put on the clipboard");
+      return;
+    }
+    let shown: String = justStarted ? CCText.HostingInviteShown(invite) : CCText.InviteShown(invite);
+    CCShowMessage(this.GetGameInstance(), shown, SimpleMessageType.Neutral, seconds * 3.0);
+    CCLog(CC_LOG_WARN(), "the clipboard is not available; the invite was shown on screen instead");
   }
 
   // Guest only. Moves the local player next to the host.
@@ -256,6 +269,11 @@ public class CyberCrossSystem extends ScriptableSystem {
     let player: ref<PlayerPuppet> = this.GetLocalPlayer();
     if !IsDefined(player) || !CC_RemoteSelect(1u) || CC_RemoteU32(CC_F_HAS_STATE()) != 1u {
       this.Notify(CCText.HostPositionUnknown(), true);
+      return false;
+    }
+    let blackboard: ref<IBlackboard> = player.GetPlayerStateMachineBlackboard();
+    if IsDefined(blackboard) && blackboard.GetBool(GetAllBlackboardDefs().PlayerStateMachine.MountedToVehicle) {
+      this.Notify(CCText.LeaveVehicleFirst(), true);
       return false;
     }
     let target: Vector4 = CCVector(CC_RemoteF32(CC_F_POS_X()), CC_RemoteF32(CC_F_POS_Y()), CC_RemoteF32(CC_F_POS_Z()), 1.0);
@@ -538,8 +556,7 @@ public class CyberCrossSystem extends ScriptableSystem {
     this.m_sessionFlags = this.ConfiguredFlags();
     let invite: String = CC_Invite();
     if StrLen(invite) > 0 {
-      CC_ClipboardSet(invite);
-      this.Notify(CCText.HostingInviteCopied(invite), false);
+      this.AnnounceInvite(invite, true);
     } else {
       this.Notify(CCText.Hosting(), false);
     }
@@ -622,8 +639,17 @@ public class CyberCrossSystem extends ScriptableSystem {
       this.Notify(CC_ErrorText(result), true);
       return false;
     }
-    // The core is connecting from the moment a start succeeds.
-    this.ApplyState(CC_State(), 0);
+    // The core is connecting from the moment a start succeeds. When the network thread has
+    // already ended, only the error code is left: events are visible through CC_Frame only.
+    let state: Int32 = CC_State();
+    if state == CC_STATE_OFFLINE() {
+      let code: Int32 = CC_LastError();
+      if code != CC_OK() {
+        this.Notify(CC_ErrorText(code), true);
+      }
+      return false;
+    }
+    this.ApplyState(state, 0);
     this.EnsureLoop();
     return true;
   }

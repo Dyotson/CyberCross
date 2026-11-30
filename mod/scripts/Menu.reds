@@ -1,7 +1,5 @@
 module CyberCross
 
-import CyberCross.Native.*
-
 // What the menus keep between screens. The game creates a new menu controller for every
 // opening and the session system does not exist in the main menu, so the one thing that must
 // outlive both, the intent to host or join once a save has loaded, lives here. The object hangs
