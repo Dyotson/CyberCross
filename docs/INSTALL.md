@@ -35,7 +35,7 @@ releases exist: `CyberCross-windows-x64.zip` (Windows and Linux) or
    that contains `bin` and `red4ext`). Everything lands in `red4ext\plugins\CyberCross`.
 3. Optionally check the installation:
    `powershell -ExecutionPolicy Bypass -File "red4ext\plugins\CyberCross\install.ps1"`
-   finds the game, lists missing prerequisites and the game version. It writes only inside
+   uses the game folder it sits in (any store), lists missing prerequisites and the game version. It writes only inside
    `red4ext\plugins\CyberCross`.
 4. Start the game.
 

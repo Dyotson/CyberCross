@@ -16,6 +16,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# The plugin exports its three entry points and nothing else.
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 if(WIN32 OR APPLE)
   set(_cc_default_plugin ON)
@@ -94,6 +97,8 @@ if(CYBERCROSS_PLUGIN_TESTS)
   target_link_libraries(bridge_test PRIVATE cybercross_bridge)
   add_dependencies(bridge_test stub_good stub_badabi stub_missing stub_initfail)
   add_test(NAME bridge_test COMMAND bridge_test "${_stub_dir}")
+  add_test(NAME install_script
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/install_test.sh ${CMAKE_CURRENT_SOURCE_DIR}/../tools/install.sh)
   add_test(NAME natives_match_scripts
     COMMAND ${CMAKE_COMMAND}
       -DREDS=${CYBERCROSS_SCRIPTS_DIR}/Native.reds
@@ -196,7 +201,11 @@ if(CYBERCROSS_CORE_LIBRARY)
   endif()
   install(FILES "${CYBERCROSS_CORE_LIBRARY}" DESTINATION "${_plugin_dir}/lib" RENAME "${_core_name}")
   if(APPLE)
+    # The library is opened by path, so its recorded name is only a label; replace the
+    # build machine's path in it, then sign again because the change invalidates the
+    # signature.
     install(CODE "
+      execute_process(COMMAND install_name_tool -id \"@rpath/${_core_name}\" \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${_plugin_dir}/lib/${_core_name}\")
       execute_process(COMMAND codesign -f -s - \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${_plugin_dir}/lib/${_core_name}\")
     ")
   endif()

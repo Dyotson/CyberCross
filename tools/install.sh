@@ -150,6 +150,16 @@ find_game() {
 }"
 }
 
+# Run from the extracted archive, the script sits in <game>/red4ext/plugins/CyberCross:
+# that game is the one meant, whatever Steam says (and GOG or Epic installs work too).
+if [ -z "$game" ]; then
+    own_dir="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+    case "$own_dir" in
+        */red4ext/plugins/"$PLUGIN_NAME")
+            own_game="${own_dir%/red4ext/plugins/"$PLUGIN_NAME"}"
+            if [ -n "$own_game" ] && is_game "$own_game"; then game="$own_game"; fi ;;
+    esac
+fi
 if [ -z "$game" ]; then
     find_game
 fi
@@ -220,6 +230,12 @@ if [ -d "$game/red4ext" ]; then
         [ ! -L "$dest" ] || die "$dest is a symbolic link; not touching it"
         mkdir -p -- "$dest"
         rm -rf -- "${dest:?}/lib" "${dest:?}/Scripts"
+        # cp writes through a symbolic link at the destination; drop such links first so
+        # nothing outside the plugin folder is overwritten.
+        for entry in "$source_dir"/* "$source_dir"/.[!.]*; do
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            [ ! -L "$dest/${entry##*/}" ] || rm -f -- "$dest/${entry##*/}"
+        done
         cp -R -- "$source_dir/." "$dest/"
         if [ "$os" = macos ]; then
             xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true

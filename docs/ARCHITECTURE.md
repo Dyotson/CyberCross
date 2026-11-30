@@ -65,9 +65,10 @@ launcher picks up a plugin's `Scripts` folder itself (the capital S matters ther
 ## Session model
 
 One player hosts; up to seven join with an invite. Each player stays in their own save.
-What is shared in version 0.1 is presence (position, movement, weapons, vehicles),
-combat between players when the host allows it, the host's time of day, chat and map
-markers. Quests, NPCs and traffic stay local to each player. `docs/ROADMAP.md` tracks what
+What is shared in version 0.1 is presence (position and movement) and the host's time of
+day. Weapons, combat between players (when the host allows it) and map markers are
+experimental in 0.2; vehicles and a chat window are planned (the protocol already carries
+chat, markers and vehicle state). Quests, NPCs and traffic stay local to each player. `docs/ROADMAP.md` tracks what
 comes next.
 
 The wire protocol is specified in `docs/PROTOCOL.md` and the trust model in

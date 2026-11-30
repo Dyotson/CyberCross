@@ -20,8 +20,9 @@ cannot read, change or inject session traffic, and cannot join a session it rela
 vehicle identifiers, chat text, markers and, if the host allows friendly fire, damage. That
 is all. The protocol has no message that carries a file, a path, a link, a script or the
 name of something to load. Identifiers are numbers looked up in your own copy of the game
-and ignored when unknown. Text is length-limited, stripped of control and
-direction-override characters, and only ever displayed. Your save is never sent to anyone
+and ignored when unknown. Text is length-limited and checked for control and
+direction-override characters; a message with any of them is dropped, and text is only
+ever displayed. Your save is never sent to anyone
 and nobody's save is loaded on your machine.
 
 **The host** additionally decides who is in the session, sets the clock everyone follows
@@ -34,10 +35,18 @@ machine.
 
 ## Privacy
 
-On a direct connection the other side sees your public IP address, as with any
-peer-to-peer game. When packets go through a hub, the players do not see each other's
-addresses, but the hub sees both. A self-hosted hub (`crates/cc-hub`) keeps that
-information with you. Hubs do not log full addresses at the default log level.
+The host and each guest see each other's IP addresses, as with any peer-to-peer game.
+Guests talk only to the host and do not learn each other's addresses. A hub does not hide
+them: its job is to tell the host and a guest where the other one is, public and local
+addresses included, so that they can connect directly, and it carries the traffic itself
+only when that fails. The hub sees the addresses of everyone who uses it. A self-hosted
+hub (`crates/cc-hub`) keeps that information with you. Hubs do not log full addresses at
+the default log level. A mode that sends everything through the hub and keeps the
+players' addresses from each other does not exist yet.
+
+A hub, or a host you join, names the addresses your game then tries to reach. Those
+attempts are a few small fixed packets for a few seconds, and they can be aimed at
+addresses inside your own network. They carry nothing an attacker chooses.
 
 CyberCross has no accounts, no telemetry, no update check and no central server. The only
 network traffic it creates is to the hub and the players of a session you host or join.
@@ -55,14 +64,20 @@ network traffic it creates is to the hub and the players of a session you host o
   Breaking the protocol repeatedly ends the connection.
 - Anyone who holds the invite is a full participant. An invite is as sensitive as a
   password to the session: share it privately, and start a new session to get a new one.
+  It is never written to the log, and it is shown on screen only when the clipboard
+  cannot be reached.
+- A kick is not a ban. It is remembered by an identifier the kicked player's own game
+  reports, so it stops an unmodified game from rejoining and nothing more. To remove
+  someone for good, end the session and host a new one; the old invite stops working.
 
 ## Not covered
 
 - **Cheating.** Each game simulates its own player. A modified client can misreport its
   own position or damage. CyberCross is for playing with friends and does not try to be
   an anti-cheat.
-- **Denial of service** against your connection by someone who knows your IP address.
-  Using a hub avoids handing that address to the other players.
+- **Denial of service** against your connection by someone who knows your IP address,
+  which the people you play with do, or by someone who can read or block the traffic
+  between you and the hub. They can keep you from playing; they cannot join or read.
 - **Other mods and the loaders.** CyberCross relies on RED4ext, redscript and, where
   installed, Codeware. Their security is their own.
 

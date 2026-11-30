@@ -69,13 +69,26 @@ function Get-SteamLibraries {
     $libraries | Where-Object { $_ } | Select-Object -Unique
 }
 
+# Run from the extracted archive, the script sits in <game>\red4ext\plugins\CyberCross:
+# that game is the one meant, whatever Steam says (GOG and Epic installs work too).
+if (-not $GamePath) {
+    $ownDir = (Get-Item -LiteralPath (Split-Path -Parent $MyInvocation.MyCommand.Path)).FullName.TrimEnd("\")
+    if ($ownDir -match ('^(.+)\\red4ext\\plugins\\' + [regex]::Escape($pluginName) + '$')) {
+        if (Test-Game $Matches[1]) { $GamePath = $Matches[1] }
+    }
+}
+
 if (-not $GamePath) {
     $found = @()
+    # The same library shows up in different spellings (case, slashes); compare the
+    # full path without regard to case, as Windows does.
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($lib in Get-SteamLibraries) {
         $candidate = Join-Path $lib "steamapps\common\Cyberpunk 2077"
-        if (Test-Game $candidate) { $found += $candidate }
+        if (-not (Test-Game $candidate)) { continue }
+        $key = [IO.Path]::GetFullPath($candidate).TrimEnd("\")
+        if ($seen.Add($key)) { $found += $candidate }
     }
-    $found = @($found | Select-Object -Unique)
     if ($found.Count -eq 0) {
         [Console]::Error.WriteLine("error: no Cyberpunk 2077 installation found in the Steam libraries.")
         [Console]::Error.WriteLine("Pass the game folder: install.ps1 -GamePath 'C:\...\Cyberpunk 2077'")
@@ -149,6 +162,15 @@ if (Test-Path -LiteralPath $loaderDir -PathType Container) {
         Write-Output "      into: $dest"
         Write-Output "(replaces lib and Scripts, keeps cybercross.cfg and cybercross.log)"
     } else {
+        # A link at any of these would send the delete and the copy outside the game folder.
+        foreach ($p in @($dest, (Join-Path $dest "lib"), (Join-Path $dest "Scripts"))) {
+            if (Test-Path -LiteralPath $p) {
+                $linked = Get-Item -LiteralPath $p -Force
+                if ($linked.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    Fail "$p is a link; not touching it"
+                }
+            }
+        }
         New-Item -ItemType Directory -Force -Path $dest | Out-Null
         foreach ($sub in @("lib", "Scripts")) {
             $old = Join-Path $dest $sub

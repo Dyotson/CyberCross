@@ -124,6 +124,10 @@ four. `observed` is the public address the hub saw the request come from.
 Error codes: `1` bad request, `2` room not found, `3` room taken, `4` room full,
 `5` version not supported, `6` rate limited, `7` hub full.
 
+`room_id` and `host_token` travel in the clear, so someone who can read the traffic
+between a host and the hub can close that room or register it for themselves. That denies
+service and nothing more: joining still needs the invite, which the hub never sees.
+
 **Relay.** `RELAY = [0x03][room_id:8][link:2][inner datagram]`. If the source address is
 the room's host, the hub forwards the datagram unchanged to that link's guest. If the
 source address is that link's guest, it forwards it unchanged to the host. Anything else
@@ -170,7 +174,7 @@ the Noise transport key for that direction (the first key of the Noise split pro
 guest-to-host packets, the second host-to-guest). The 13 header bytes are the associated
 data. The 12-byte nonce is four zero bytes followed by `counter`, which starts at zero and
 increases by one per packet. A receiver drops packets
-whose counter it has already seen or that fall more than 2048 behind the highest one.
+whose counter it has already seen or that fall 2048 or more behind the highest one.
 `dst_conn` identifies the connection whatever address the packet arrives from, which is
 what lets a connection move between the relay and a direct path.
 
@@ -210,10 +214,12 @@ ended, `5` overflow.
 ### 6.3 Paths
 
 A path is either a direct address or the relay link. A path is *valid* while an
-authenticated packet has arrived on it in the last five seconds. Receiving alone does not
-make a peer start sending on a new path: it first needs an answer on that path to
-something it sent there (a `PONG`, or an acknowledgement of a packet that went out on it),
-so a copied packet cannot steer a session to another address. A peer sends on the best
+authenticated packet has arrived on it in the last five seconds. While a peer has an
+active path, receiving alone does not make it switch to another one: it first needs an
+answer on that path to something it sent there (a `PONG`, or an acknowledgement of a
+packet that went out on it), so a copied packet cannot steer a running session to another
+address. A peer that has no active path, at the start of a connection or after every path
+has gone quiet, adopts the path of the next authenticated packet. A peer sends on the best
 valid path, preferring direct over relay and lower round-trip time among direct paths. It
 probes each other known path with a `PING` once a second (direct candidates for 30 seconds
 after learning them, the relay every five seconds for as long as the session lasts). If
@@ -243,6 +249,10 @@ Welcome = status:u8 | wire_version:u16 | game_patch:u16 | your_id:u8 | max_playe
 - `status`: `0` accepted, `1` wire version not supported, `2` different game patch,
   `3` session full, `4` kicked from this session, `5` name rejected. For a non-zero
   status the remaining fields carry the host's versions and zeros.
+
+A kick is remembered by the `install_id` the guest reported, for the rest of the session.
+That holds back an unmodified client only; ending the session and starting a new one, with
+a new invite, removes someone for good.
 
 The host rejects a guest whose `game_patch` differs from its own, unless either side
 reports `0` (headless tools). It checks, in this order: wire version, name, game patch,
@@ -334,7 +344,7 @@ Every decoder checks lengths before reading and rejects trailing bytes. In addit
 - Ids must name a player in the session. Enum fields must hold a defined value, and flag
   fields with defined bits (`Hit.flags`, `Settings.flags`, `PlayerState.flags`) must not
   have others set; a new flag therefore needs a new `WIRE_VERSION`. `Hit.damage` must not
-  be negative. `VehicleState.rot` must be within a quarter of unit length.
+  be negative. The squared length of `VehicleState.rot` must be between 0.75 and 1.25.
 - `WorldTime` is a host-only message like `PeerJoined`, `PeerLeft`, `Kick` and `Settings`.
 - A guest that sends a host-only message, or a known message that fails to decode, earns a
   strike. Eight strikes close its connection with reason 2. A guest applies the same rule
@@ -355,8 +365,8 @@ local clock at `t_ms + offset`, where `offset` is the smallest `arrival − t_ms
 last ten seconds for that sender. The player is drawn at `now − delay`, with `delay`
 starting at 120 ms, by interpolating between the two samples around that time. Past the
 newest sample the position is extrapolated along `vel` for at most 250 ms and then held.
-A sample with the teleported flag, or more than eight metres from the previous one, is
-applied at once.
+A sample with the teleported flag, or farther from the previous one than the larger of
+eight metres and 90 m/s times the time between the two, is applied at once.
 
 ## 9. Compatibility
 

@@ -12,9 +12,11 @@
  *  - Strings are UTF-8. Inputs are NUL terminated. Outputs are written to a caller
  *    buffer: the function always returns the full length in bytes (without the NUL) and
  *    writes at most cap - 1 bytes plus a NUL. A NULL buffer or cap of 0 only measures.
- *  - No function blocks on the network. No function panics or throws across this
- *    boundary; on an internal fault it returns its failure value and records
- *    CC_ERR_INTERNAL.
+ *  - No function waits for the network. cc_host and cc_join may wait up to 0.6 seconds,
+ *    and cc_shutdown up to 2 seconds, for a session that was just left to release its
+ *    port. No function panics or throws across this boundary; on an internal fault it
+ *    returns its failure value (CC_ERR_INTERNAL where the return value is a status) and
+ *    records CC_ERR_INTERNAL.
  *  - Before cc_init succeeds, every other function is a harmless no-op returning 0 and
  *    writing an empty string. cc_abi_version, cc_version and cc_error_text need no state
  *    and always work.
