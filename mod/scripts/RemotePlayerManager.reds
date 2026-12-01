@@ -10,7 +10,6 @@ public class RemotePlayerManager extends IScriptable {
   private let m_players: array<ref<RemotePlayer>>;
   private let m_now: Float;
   private let m_identityTimer: Float;
-  private let m_fallbackSaid: Bool;
 
   public func Init(settings: CyberCrossSettings) {
     this.m_settings = settings;
@@ -78,11 +77,6 @@ public class RemotePlayerManager extends IScriptable {
     this.m_now = 0.0;
     this.m_identityTimer = 1000.0;
     CCLog(CC_LOG_INFO(), s"other players are shown through the \(this.BackendName()) spawner");
-    // Said once per game start, not per session.
-    if !this.m_fallbackSaid && IsDefined(this.m_spawner as VanillaPuppetSpawner) {
-      this.m_fallbackSaid = true;
-      system.Notify(CCText.NoCodeware(), false);
-    }
   }
 
   public func OnSessionEnd(system: ref<CyberCrossSystem>) {

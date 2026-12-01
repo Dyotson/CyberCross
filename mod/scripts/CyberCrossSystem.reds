@@ -201,6 +201,7 @@ public class CyberCrossSystem extends ScriptableSystem {
       return;
     }
     let wasActive: Bool = this.m_state != CC_STATE_OFFLINE();
+    CCUiState.Get().kept = false;
     CC_Leave();
     if wasActive {
       this.ApplyState(CC_STATE_OFFLINE(), 0);
@@ -284,7 +285,12 @@ public class CyberCrossSystem extends ScriptableSystem {
     if !this.m_attached || !CC_IsReady() {
       return;
     }
-    if CC_State() == CC_STATE_OFFLINE() && this.m_state == CC_STATE_OFFLINE() {
+    if this.m_state == CC_STATE_OFFLINE() {
+      if CC_State() != CC_STATE_OFFLINE() {
+        // A session kept through a load, and the player opened the pause menu before the
+        // loop took it up.
+        this.Resume();
+      }
       return;
     }
     CC_Frame(0.0);
@@ -342,11 +348,17 @@ public class CyberCrossSystem extends ScriptableSystem {
       return;
     }
     let polled: Int32 = CC_State();
-    if polled == CC_STATE_OFFLINE() && this.m_state == CC_STATE_OFFLINE() {
+    if this.m_state == CC_STATE_OFFLINE() {
       // Idle: the next active frame starts its frame time from zero.
       this.m_hasLastEngineTime = false;
       this.m_remote.OnIdle(this.GetGameInstance(), this.m_settings.idlePollInterval);
-      this.CarryOutIntent();
+      if polled == CC_STATE_OFFLINE() {
+        this.ForgetKeptSession();
+        this.CarryOutIntent();
+      } else if this.WorldIsReady() {
+        // The core is in a session this system has not begun: one kept through a load.
+        this.Resume();
+      }
       return;
     }
     let dt: Float = this.MeasureFrameTime();
@@ -376,17 +388,7 @@ public class CyberCrossSystem extends ScriptableSystem {
   // Hosts or joins as the player chose in the main menu, once the world has settled.
   private func CarryOutIntent() {
     let ui: ref<CCUiState> = CCUiState.Get();
-    if ui.intentKind == 0 || !this.m_attached || !IsDefined(this.GetLocalPlayer()) {
-      return;
-    }
-    // The main menu has a world and a player of its own, which is not the game to play in.
-    // It counts as "in a menu" for as long as it lasts, and so does a loading screen.
-    if ui.mainMenuOpen || this.IsInMenu() {
-      this.m_intentAt = EngineTime.ToDouble(GameInstance.GetEngineTime(this.GetGameInstance())) + Cast<Double>(this.m_settings.intentDelay);
-      return;
-    }
-    let now: Double = EngineTime.ToDouble(GameInstance.GetEngineTime(this.GetGameInstance()));
-    if now < this.m_intentAt {
+    if ui.intentKind == 0 || !this.WorldIsReady() {
       return;
     }
     let kind: Int32 = ui.intentKind;
@@ -397,6 +399,85 @@ public class CyberCrossSystem extends ScriptableSystem {
     } else {
       this.Join(invite);
     }
+  }
+
+  // Whether the game is in a world the player plays in, and has been for a moment. The main
+  // menu has a world and a player of its own, which is not the game to play in; it counts as
+  // "in a menu" for as long as it lasts, and so does a loading screen. Nothing of a session
+  // may start before this says yes.
+  private func WorldIsReady() -> Bool {
+    if !this.m_attached || !IsDefined(this.GetLocalPlayer()) {
+      return false;
+    }
+    let now: Double = EngineTime.ToDouble(GameInstance.GetEngineTime(this.GetGameInstance()));
+    if CCUiState.Get().mainMenuOpen || this.IsInMenu() {
+      this.m_intentAt = now + Cast<Double>(this.m_settings.intentDelay);
+      return false;
+    }
+    return now >= this.m_intentAt;
+  }
+
+  // Takes up a session the core stayed in while the game loaded a save (see Shutdown). The
+  // modules start as for a new session, so every other player gets a fresh character and
+  // the others get this player's full state again.
+  private func Resume() {
+    let ui: ref<CCUiState> = CCUiState.Get();
+    let state: Int32 = CC_State();
+    let options: Uint32 = 0u;
+    if ui.kept {
+      options = ui.keptFlags;
+    } else if state == CC_STATE_HOSTING() {
+      options = this.ConfiguredFlags();
+    }
+    ui.kept = false;
+    // What the core collected in the meantime is of the life before the load: shots and
+    // hits must not be played or taken now. Only the host's options are still news.
+    CC_Frame(0.0);
+    options = this.DropQueuedEvents(options);
+    state = CC_State();
+    if state != CC_STATE_HOSTING() && state != CC_STATE_JOINED() {
+      if state == CC_STATE_OFFLINE() {
+        this.Notify(CCText.SessionEndedMeanwhile(), true);
+      }
+      return;
+    }
+    this.m_state = state;
+    this.BeginSession();
+    this.m_sessionFlags = options;
+    this.m_hasLastEngineTime = false;
+    this.Notify(CCText.BackInSession(), false);
+    this.EnsureLoop();
+  }
+
+  // A session that was kept through a load but ended before the game was back (the host
+  // left, the connection was lost): say so once, and throw away what is left of it.
+  private func ForgetKeptSession() {
+    let ui: ref<CCUiState> = CCUiState.Get();
+    if !ui.kept || !this.WorldIsReady() {
+      return;
+    }
+    ui.kept = false;
+    CC_Frame(0.0);
+    this.DropQueuedEvents(0u);
+    this.Notify(CCText.SessionEndedMeanwhile(), true);
+  }
+
+  // Empties the core's queue without acting on it. Returns the host's options: the newest
+  // announcement in the queue, or `known` when there was none.
+  private func DropQueuedEvents(known: Uint32) -> Uint32 {
+    let options: Uint32 = known;
+    let budget: Int32 = 8192;
+    while budget > 0 {
+      let type: Int32 = CC_EventNext();
+      if type == CC_EV_NONE() {
+        return options;
+      }
+      if type == CC_EV_SETTINGS() {
+        options = CC_EventU32(0u);
+      }
+      budget -= 1;
+    }
+    return options;
   }
 
   // Real seconds since the previous tick, independent of time dilation.
@@ -600,17 +681,30 @@ public class CyberCrossSystem extends ScriptableSystem {
     ArrayClear(this.m_peerNames);
   }
 
-  // The player left the world (save unloaded, quit to menu): nothing may outlive it.
+  // The player left the world: a save is being loaded (from the menu, or after a death), or
+  // the game goes back to the main menu or ends. Nothing in the world may outlive that, so
+  // every character and marker goes. The session itself is another matter: the core runs
+  // it on a thread of its own and does not need the game for that, so a session that is up
+  // is kept, and the session system that begins after the load takes it up again (Resume).
+  // The other players see this one stand still, then go, then come back. The main menu ends
+  // a kept session (Menu.reds), and so does the end of the game.
   private func Shutdown() {
     this.m_attached = false;
     this.m_generation += 1;
+    let ui: ref<CCUiState> = CCUiState.Get();
+    let live: Int32 = CC_IsReady() ? CC_State() : CC_STATE_OFFLINE();
     if this.m_state != CC_STATE_OFFLINE() {
+      if live == CC_STATE_HOSTING() || live == CC_STATE_JOINED() {
+        ui.kept = true;
+        ui.keptFlags = this.m_sessionFlags;
+        CCLog(CC_LOG_INFO(), "the player left the world; the session is kept until the game is back");
+      }
       this.m_state = CC_STATE_OFFLINE();
       this.EndSession();
     } else if IsDefined(this.m_remote) {
       this.m_remote.DespawnAll(this.GetGameInstance());
     }
-    if CC_IsReady() && CC_State() != CC_STATE_OFFLINE() {
+    if live != CC_STATE_OFFLINE() && !ui.kept {
       CC_Leave();
     }
     this.m_player = null;

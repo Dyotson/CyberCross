@@ -82,9 +82,10 @@ public class PuppetSpawner extends IScriptable {
 // which the hook at the end of this file intercepts for requests made here. Nothing is
 // written to the save: prevention units are transient.
 //
-// It works, with two faults seen in the game that come from borrowing a system made for
-// the police: a request can stay unanswered for many seconds, and a character that was
-// given back can stay where it stands (see Dismiss). It is what runs without Codeware.
+// The system is made for the police, and two of its habits had to be worked around, both
+// seen in the game: it does not put a character where the player is looking (see
+// HiddenPlace), and it does not take back a character that stands near the player (see
+// Dismiss). It is what runs without Codeware.
 public class VanillaPuppetSpawner extends PuppetSpawner {
   private let m_tickets: array<ref<PuppetTicket>>;
   // Seconds since released characters were last looked for.
@@ -99,16 +100,48 @@ public class VanillaPuppetSpawner extends PuppetSpawner {
     if !IsDefined(spawner) || !TDBID.IsValid(record) {
       return null;
     }
+    let place: Vector4 = this.HiddenPlace(game, position);
     let transform: WorldTransform;
     let angles: EulerAngles;
     angles.Yaw = yaw;
-    WorldTransform.SetPosition(transform, position);
+    WorldTransform.SetPosition(transform, place);
     WorldTransform.SetOrientationEuler(transform, angles);
     let ticket: ref<PuppetTicket> = this.NewTicket(remoteId);
     ticket.requestId = spawner.RequestUnitSpawn(record, transform);
-    CCLog(CC_LOG_DEBUG(), s"spawn: asked the game for a character for player \(remoteId) at \(position.X) \(position.Y) \(position.Z), request \(ticket.requestId)");
+    CCLog(CC_LOG_DEBUG(), s"spawn: asked the game for a character for player \(remoteId) at \(place.X) \(place.Y) \(place.Z), request \(ticket.requestId)");
     ArrayPush(this.m_tickets, ticket);
     return ticket;
+  }
+
+  // Where to ask for a character meant for `wanted`. The game's spawner serves the police,
+  // who must not appear in front of the player: a request for a place the player can see
+  // stays unanswered for as long as the player looks there (seen in the game: six requests
+  // in a row, then an answer within a second of the camera turning away). So a place in
+  // front of the camera is swapped for one just behind it, and the owner moves the new
+  // character to where it belongs (RemotePlayer puts every new character on its pose).
+  private func HiddenPlace(game: GameInstance, wanted: Vector4) -> Vector4 {
+    let player: ref<GameObject> = GameInstance.GetPlayerSystem(game).GetLocalPlayerControlledGameObject();
+    let camera: ref<CameraSystem> = GameInstance.GetCameraSystem(game);
+    if !IsDefined(player) || !IsDefined(camera) {
+      return wanted;
+    }
+    let eye: Vector4 = player.GetWorldPosition();
+    let forward: Vector4 = camera.GetActiveCameraForward();
+    forward.Z = 0.0;
+    let length: Float = Vector4.Length2D(forward);
+    if length < 0.01 {
+      return wanted;
+    }
+    forward = forward / length;
+    let toWanted: Vector4 = wanted - eye;
+    if toWanted.X * forward.X + toWanted.Y * forward.Y < -1.0 {
+      // Already behind the camera.
+      return wanted;
+    }
+    let hidden: Vector4 = eye - forward * 2.5;
+    hidden.Z = eye.Z;
+    hidden.W = 1.0;
+    return hidden;
   }
 
   public func Release(game: GameInstance, ticket: ref<PuppetTicket>) {
@@ -138,10 +171,12 @@ public class VanillaPuppetSpawner extends PuppetSpawner {
     }
   }
 
-  // Gives a character back to the game. The game removes one of its spawned units when it
-  // sees fit, and for a character the player stands next to that can be never: one was
-  // still there minutes after its session had ended, and moving it out of sight first did
-  // not change that. This is the weak point of this back end; Codeware's deletes at once.
+  // Takes a character out of the world. Asking the spawner to despawn it is not enough: it
+  // removes a unit when it sees fit, and for one that stands near the player that was never
+  // (one was still there minutes after its session had ended; out of the player's sight and
+  // with the spawner switched on it stayed as well). Destroying the entity removes it at
+  // once, and the spawner's own count of units was right again afterwards (seen in the
+  // game). The request to the spawner still goes out first, so its books are told.
   private func Dismiss(game: GameInstance, spawner: ref<PreventionSpawnSystem>, ticket: ref<PuppetTicket>) {
     if !EntityID.IsDefined(ticket.entityId) {
       return;
@@ -149,9 +184,13 @@ public class VanillaPuppetSpawner extends PuppetSpawner {
     if IsDefined(spawner) {
       spawner.RequestDespawn(ticket.entityId);
     }
+    let entity: ref<Entity> = GameInstance.FindEntityByID(game, ticket.entityId);
+    if IsDefined(entity) {
+      EntityGameInterface.Destroy(entity.GetEntity());
+    }
     if !ticket.dismissLogged {
       ticket.dismissLogged = true;
-      CCLog(CC_LOG_DEBUG(), s"spawn: gave the character of player \(ticket.remoteId) back to the game");
+      CCLog(CC_LOG_DEBUG(), s"spawn: took the character of player \(ticket.remoteId) out of the world");
     }
   }
 

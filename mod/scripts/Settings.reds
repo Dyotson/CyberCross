@@ -79,8 +79,12 @@ public struct CyberCrossSettings {
   // Host clock.
   // Seconds between the host's clock broadcasts.
   public let worldTimeInterval: Float;
-  // A guest corrects its clock when it differs by more than this (game seconds).
+  // A guest moves its clock forward when the host's time of day is more than this ahead
+  // (game seconds).
   public let clockThreshold: Int32;
+  // A guest moves its clock back only when it is more than this ahead of the host (game
+  // seconds). Fifteen game minutes are about two real minutes of a host in its pause menu.
+  public let clockBackTolerance: Int32;
   // Shortest pause between two corrections (real seconds).
   public let clockMinInterval: Float;
 
@@ -151,6 +155,7 @@ public struct CyberCrossSettings {
     s.disableCollider = true;
     s.worldTimeInterval = 5.0;
     s.clockThreshold = 30;
+    s.clockBackTolerance = 900;
     s.clockMinInterval = 3.0;
     s.syncWeapon = true;
     s.syncShots = true;

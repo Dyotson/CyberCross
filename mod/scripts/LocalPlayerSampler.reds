@@ -13,6 +13,7 @@ public class LocalPlayerSampler extends IScriptable {
 
   private let m_hasLast: Bool;
   private let m_lastPos: Vector4;
+  private let m_lastSpeed: Float;
   private let m_slowTimer: Float;
   private let m_resyncTimer: Float;
 
@@ -52,6 +53,7 @@ public class LocalPlayerSampler extends IScriptable {
   public func Reset() {
     this.InvalidateCache();
     this.m_hasLast = false;
+    this.m_lastSpeed = 0.0;
     this.m_slowTimer = 1000.0;
     this.m_resyncTimer = 0.0;
     this.m_weaponDrawn = false;
@@ -113,7 +115,10 @@ public class LocalPlayerSampler extends IScriptable {
     let position: Vector4 = player.GetWorldPosition();
     let teleported: Bool = false;
     if this.m_hasLast {
-      teleported = Vector4.Distance(position, this.m_lastPos) > this.m_settings.teleportJump;
+      // What the last known speed covers in this frame is travel, not a jump: a fast car in
+      // a long frame moves further than `teleportJump`.
+      let travel: Float = this.m_lastSpeed * dt * 2.0;
+      teleported = Vector4.Distance(position, this.m_lastPos) > this.m_settings.teleportJump + travel;
     }
     if teleported {
       this.m_hasVehicleRotation = false;
@@ -130,6 +135,7 @@ public class LocalPlayerSampler extends IScriptable {
 
     let velocity: Vector4 = this.ReadVelocity(player, position, dt, teleported, mounted);
     let horizontalSpeed: Float = Vector4.Length2D(velocity);
+    this.m_lastSpeed = Vector4.Length(velocity);
 
     let flags: Uint32 = 0u;
     let move: Uint32 = CC_MOVE_IDLE();

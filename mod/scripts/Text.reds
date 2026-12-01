@@ -8,6 +8,8 @@ public class CCText extends IScriptable {
   public static func Connecting() -> String { return "Connecting"; }
   public static func Connected() -> String { return "Connected to the session"; }
   public static func LeftSession() -> String { return "Left the session"; }
+  public static func BackInSession() -> String { return "Back in the session"; }
+  public static func SessionEndedMeanwhile() -> String { return "The session ended while the game was loading"; }
   public static func Hosting() -> String { return "Hosting"; }
   public static func ClipboardEmpty() -> String { return "The clipboard holds no invite"; }
   public static func LoadSaveFirst() -> String { return "Load a save first"; }
@@ -31,7 +33,6 @@ public class CCText extends IScriptable {
 
   public static func PlayerJoined(name: String) -> String { return s"\(name) joined"; }
   public static func PlayerLeft(name: String) -> String { return s"\(name) left"; }
-  public static func NoCodeware() -> String { return "Without Codeware other players may appear late and stay behind after leaving"; }
   public static func FriendlyFireOn() -> String { return "Friendly fire is on"; }
   public static func FriendlyFireOff() -> String { return "Friendly fire is off"; }
 

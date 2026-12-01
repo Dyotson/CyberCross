@@ -49,6 +49,10 @@ public class CCPeerCombat extends IScriptable {
   public let weapon: Uint64;
   public let healthPercent: Uint32;
   public let healthState: Uint32;
+  // Whether the player has said these themselves in this session. What they said stands;
+  // the core's copy is only for a player who was there before this one joined.
+  public let weaponKnown: Bool;
+  public let healthKnown: Bool;
 
   // The puppet the applied values belong to; everything is applied again for a new one.
   public let puppetId: EntityID;
@@ -123,13 +127,16 @@ public class CyberCrossCombat extends IScriptable {
     switch ev.type {
       case CC_EV_EQUIP():
         if ev.U32(1) == CC_EQUIP_SLOT_WEAPON() {
-          this.PeerFor(ev.U32(0)).weapon = ev.U64(0);
+          let holder: ref<CCPeerCombat> = this.PeerFor(ev.U32(0));
+          holder.weapon = ev.U64(0);
+          holder.weaponKnown = true;
         }
         break;
       case CC_EV_HEALTH():
         let peer: ref<CCPeerCombat> = this.PeerFor(ev.U32(0));
         peer.healthPercent = CCClampPercent(ev.U32(1));
         peer.healthState = ev.U32(2);
+        peer.healthKnown = true;
         break;
       case CC_EV_FIRE():
         this.ShowShot(system, ev);
@@ -179,7 +186,9 @@ public class CyberCrossCombat extends IScriptable {
     } else if (flags & CC_PF_DOWNED()) != 0u {
       state = CC_HEALTH_DOWNED();
     }
-    let percent: Uint32 = sampler.GetHealthPercent();
+    // The health is read a little less often than the state, so a death could still carry
+    // the last value before it.
+    let percent: Uint32 = state == CC_HEALTH_DEAD() ? 0u : sampler.GetHealthPercent();
     let changedState: Bool = !this.m_healthSent || state != this.m_lastState;
     if !changedState {
       let difference: Uint32 = percent > this.m_lastPercent ? percent - this.m_lastPercent : this.m_lastPercent - percent;
@@ -360,10 +369,17 @@ public class CyberCrossCombat extends IScriptable {
     peer.deathTries = 0;
     peer.exposed = false;
     peer.attitudeApplied = false;
+    // The core's copy can be a moment behind what the player just said: a character made
+    // right after its player came back to life took the health of the death from it and
+    // showed it until the next change (seen between a Mac and a Linux game).
     if CC_RemoteSelect(peer.id) {
-      peer.weapon = CC_RemoteU64(CC_F_WEAPON());
-      peer.healthPercent = CCClampPercent(CC_RemoteU32(CC_F_HEALTH()));
-      peer.healthState = CC_RemoteU32(CC_F_HEALTH_STATE());
+      if !peer.weaponKnown {
+        peer.weapon = CC_RemoteU64(CC_F_WEAPON());
+      }
+      if !peer.healthKnown {
+        peer.healthPercent = CCClampPercent(CC_RemoteU32(CC_F_HEALTH()));
+        peer.healthState = CC_RemoteU32(CC_F_HEALTH_STATE());
+      }
     }
   }
 
@@ -436,6 +452,7 @@ public class CyberCrossCombat extends IScriptable {
     }
     peer.healthApplied = true;
     peer.appliedPercent = peer.healthPercent;
+    CCLog(CC_LOG_DEBUG(), s"combat: health of player \(other.id) shown as \(peer.healthPercent) percent");
     let pools: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(puppet.GetGame());
     if IsDefined(pools) {
       let percent: Float = MaxF(Cast<Float>(peer.healthPercent), 1.0);
@@ -443,9 +460,8 @@ public class CyberCrossCombat extends IScriptable {
     }
   }
 
-  // The one place the mod lets one of its characters die. The god mode comes off first
-  // because the game refuses to kill an invulnerable character; the body is removed when the
-  // player is alive again, and nothing can hurt it in between.
+  // The one place the mod lets one of its characters die. The god mode comes off first; the
+  // body is removed when the player is alive again, and nothing can hurt it in between.
   private func ShowDeath(game: GameInstance, puppet: ref<ScriptedPuppet>, peer: ref<CCPeerCombat>) {
     // The weapon was chosen by the other player; the body must not carry it as loot.
     let transactions: ref<TransactionSystem> = GameInstance.GetTransactionSystem(game);
@@ -458,7 +474,7 @@ public class CyberCrossCombat extends IScriptable {
     }
     let godMode: ref<GodModeSystem> = GameInstance.GetGodModeSystem(game);
     if IsDefined(godMode) {
-      godMode.RemoveGodMode(puppet.GetEntityID(), gameGodModeType.Invulnerable, n"CyberCross");
+      godMode.RemoveGodMode(puppet.GetEntityID(), gameGodModeType.Immortal, n"CyberCross");
     }
     puppet.Kill(null, false, false);
     CCLog(CC_LOG_INFO(), "combat: showing a dead player");
@@ -484,6 +500,7 @@ public class CyberCrossCombat extends IScriptable {
     let weaponId: Uint64 = ev.U64(0);
     if weaponId != 0ul && (!peer.weaponApplied || peer.appliedWeapon != weaponId) && this.m_settings.syncWeapon {
       peer.weapon = weaponId;
+      peer.weaponKnown = true;
       this.ApplyWeapon(puppet, peer);
     }
     let weapon: ref<WeaponObject> = GameInstance.GetTransactionSystem(puppet.GetGame()).GetItemInSlot(puppet, t"AttachmentSlots.WeaponRight") as WeaponObject;
@@ -521,6 +538,10 @@ public class CyberCrossCombat extends IScriptable {
     damage = MinF(damage, this.m_settings.maxHitDamage);
     let player: ref<PlayerPuppet> = GameInstance.GetPlayerSystem(system.GetGame()).GetLocalPlayerControlledGameObject() as PlayerPuppet;
     if !IsDefined(player) || !player.IsAttached() {
+      return;
+    }
+    // Hits that were on their way when the player died are not kept for the next life.
+    if (system.GetSampler().GetFlags() & (CC_PF_DEAD() | CC_PF_DOWNED())) != 0u {
       return;
     }
     // A plain bullet. The record decides how the player reacts to the hit: the one for
@@ -576,6 +597,21 @@ public class CyberCrossCombat extends IScriptable {
 
   public func SendsDamage() -> Bool {
     return this.m_active && this.m_settings.syncDamage;
+  }
+
+  // Whether a hit on this character is a hit on its player: it must be the character that
+  // stands for the player right now, and alive. A body left behind after a death, or one
+  // the game has not taken away yet, carries the player's number too.
+  public func StandsForLivingPlayer(system: ref<CyberCrossSystem>, victim: ref<ScriptedPuppet>) -> Bool {
+    if !IsDefined(system) || !IsDefined(victim) || victim.IsDead() {
+      return false;
+    }
+    let current: ref<ScriptedPuppet> = system.GetRemotePlayers().FindPuppet(victim.cybercrossRemoteId);
+    if !IsDefined(current) || current.GetEntityID() != victim.GetEntityID() {
+      return false;
+    }
+    let peer: ref<CCPeerCombat> = this.PeerFor(victim.cybercrossRemoteId);
+    return peer.healthState == CC_HEALTH_ALIVE();
   }
 
   private func PeerFor(id: Uint32) -> ref<CCPeerCombat> {
@@ -663,16 +699,17 @@ protected final func OnEnter(stateContext: ref<StateContext>, scriptInterface: r
 
 // The one gate every hit passes. Hits that come from one of our characters are dropped
 // before the game prepares them, so they deal no damage and cause no reaction, whoever they
-// land on. Hits on one of our characters deal no damage either; with friendly fire on, the
-// damage the local player's attack would have done is sent to that character's player. Hits
-// that the combat module made from another player's damage get that damage put into them
-// before the pipeline runs.
+// land on. Hits on one of our characters deal no damage and move it in no way; with friendly
+// fire on, the damage the local player's attack would have done is sent to that character's
+// player. Hits that the combat module made from another player's damage get that damage put
+// into them before the pipeline runs.
 @wrapMethod(DamageSystem)
 private final func PreProcess(hitEvent: ref<gameHitEvent>, cache: ref<CacheData>) -> Bool {
   let relayed: Float = -1.0;
+  let system: ref<CyberCrossSystem>;
   let combat: ref<CyberCrossCombat>;
   if IsDefined(hitEvent) && IsDefined(hitEvent.attackData) {
-    let system: ref<CyberCrossSystem> = CyberCrossSystem.GetInstance(GetGameInstance());
+    system = CyberCrossSystem.GetInstance(GetGameInstance());
     if IsDefined(system) {
       combat = system.GetCombat();
     }
@@ -703,12 +740,70 @@ private final func PreProcess(hitEvent: ref<gameHitEvent>, cache: ref<CacheData>
   let victim: ref<ScriptedPuppet> = hitEvent.target as ScriptedPuppet;
   if IsDefined(victim) && victim.cybercrossRemoteId != 0u {
     hitEvent.attackData.AddFlag(hitFlag.DealNoDamage, n"CyberCross");
+    // No flinch, stagger or knockdown either: the game plays those for a character whatever
+    // the damage, and a character that is thrown down gets its collision back.
+    hitEvent.attackData.AddFlag(hitFlag.DisableNPCHitReaction, n"CyberCross");
     let instigator: wref<GameObject> = hitEvent.attackData.GetInstigator();
-    if IsDefined(combat) && combat.SendsDamage() && IsDefined(instigator) && instigator.IsPlayer() {
+    if IsDefined(combat) && combat.SendsDamage() && IsDefined(instigator) && instigator.IsPlayer() && CCIsWeaponHit(hitEvent) && combat.StandsForLivingPlayer(system, victim) {
       CCRelayDamage(combat, hitEvent, victim.cybercrossRemoteId);
     }
   }
   return result;
+}
+
+// True for an attack with a weapon, a fist or an explosive. A car that bumps a character and
+// the fall of a body that was knocked over are hits too, with numbers the game only works
+// out later in its pipeline; those are not one player attacking another.
+public func CCIsWeaponHit(hitEvent: ref<gameHitEvent>) -> Bool {
+  if IsDefined(hitEvent as gameVehicleHitEvent) || IsDefined(hitEvent as gameRagdollHitEvent) {
+    return false;
+  }
+  if hitEvent.attackData.HasFlag(hitFlag.VehicleImpact) || hitEvent.attackData.HasFlag(hitFlag.RagdollImpact) {
+    return false;
+  }
+  return !IsDefined(hitEvent.attackData.GetSource() as VehicleObject);
+}
+
+// Some attacks kill outright (a finisher, a perk that executes a weakened enemy): the game
+// then empties the target's health itself, past the flag that keeps a hit from doing damage.
+// Not on one of our characters.
+@wrapMethod(DamageSystem)
+private final func ProcessInstantKill(hitEvent: ref<gameHitEvent>) {
+  if IsDefined(hitEvent) && CCIsRemotePuppet(hitEvent.target) {
+    return;
+  }
+  wrappedMethod(hitEvent);
+}
+
+// The game counts hurting or killing a citizen as a crime, and the characters that stand in
+// for the other players are citizens' records: a few hits on one brought the police, who
+// then killed the player (seen in the game). What a player does to another player's
+// character is between the players, so the police are not told.
+@wrapMethod(PreventionSystem)
+public final static func ShouldPreventionSystemReactToAttack(target: wref<GameObject>, attackTime: Float, istargetDefeated: Bool) -> Bool {
+  if CCIsRemotePuppet(target) {
+    return false;
+  }
+  return wrappedMethod(target, attackTime, istargetDefeated);
+}
+
+// A blow with a fist or a blade on a citizen also makes everybody near a witness of a crime.
+@wrapMethod(ScriptedPuppet)
+protected func HandleStimsOnHit(evt: ref<gameHitEvent>) {
+  if this.cybercrossRemoteId != 0u {
+    return;
+  }
+  wrappedMethod(evt);
+}
+
+// So does running one over. This handler of the character's reactions does not ask whether
+// the reactions are switched off.
+@wrapMethod(ReactionManagerComponent)
+protected cb func OnVehicleHit(evt: ref<gameVehicleHitEvent>) -> Bool {
+  if CCIsRemotePuppet(this.GetOwner()) {
+    return false;
+  }
+  return wrappedMethod(evt);
 }
 
 // Hands the damage of a hit on another player's character to the combat module, when the

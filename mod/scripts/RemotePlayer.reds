@@ -7,6 +7,10 @@ import CyberCross.*
 @addField(ScriptedPuppet)
 public let cybercrossRemoteId: Uint32;
 
+// Set on a character whose body must not block anybody; see the hook at the end of this file.
+@addField(ScriptedPuppet)
+public let cybercrossNoCollider: Bool;
+
 // True for characters this mod spawned to stand in for remote players.
 public func CCIsRemotePuppet(entity: wref<Entity>) -> Bool {
   let puppet: wref<ScriptedPuppet> = entity as ScriptedPuppet;
@@ -42,6 +46,8 @@ public class RemotePlayer extends IScriptable {
   private let m_ticket: ref<PuppetTicket>;
   private let m_puppet: wref<ScriptedPuppet>;
   private let m_setupDone: Bool;
+  // True until a new puppet has been put on the pose once: it may have been made elsewhere.
+  private let m_placePending: Bool;
   private let m_recordAttempt: Int32;
   private let m_nextSpawnAt: Float;
 
@@ -154,6 +160,7 @@ public class RemotePlayer extends IScriptable {
       if IsDefined(puppet) {
         this.m_puppet = puppet;
         this.SetupPuppet(game, settings);
+        this.m_placePending = true;
       } else if this.m_ticket.age > settings.spawnTimeout {
         // The record may be unusable on this install; try the next one next time.
         this.m_recordAttempt += 1;
@@ -169,9 +176,16 @@ public class RemotePlayer extends IScriptable {
       this.Despawn(spawner, game, now, settings.respawnDelay);
       return;
     }
-    if !this.holdPosition {
+    if !this.holdPosition && !this.IsThrownDown() {
       this.Drive(settings, dt, now);
     }
+  }
+
+  // A body that a car or an explosion has thrown down takes no commands until it is up
+  // again; the checks in Drive put it back where it belongs after that.
+  private func IsThrownDown() -> Bool {
+    let character: ref<NPCPuppet> = this.m_puppet as NPCPuppet;
+    return IsDefined(character) && character.IsRagdolling();
   }
 
   // One-time preparation after the entity exists: make it harmless to and ignored by
@@ -188,10 +202,14 @@ public class RemotePlayer extends IScriptable {
       attitude.SetAttitudeGroup(n"neutral");
     }
 
-    // Nothing can hurt it; the real player's health is what other machines see.
+    // Nothing can kill it. The game has two such modes. "Invulnerable" also refuses every
+    // write to the health, including the mod's own, which shows the player's health on the
+    // character (seen in the game: the value stayed at 100). "Immortal" lets the health be
+    // set and only keeps it from running out. Damage never reaches it either way: the
+    // damage hook in Combat.reds takes it out of every hit on these characters.
     let godMode: ref<GodModeSystem> = GameInstance.GetGodModeSystem(game);
     if IsDefined(godMode) {
-      godMode.AddGodMode(puppet.GetEntityID(), gameGodModeType.Invulnerable, n"CyberCross");
+      godMode.AddGodMode(puppet.GetEntityID(), gameGodModeType.Immortal, n"CyberCross");
     }
 
     // The stand-ins are citizens, and a citizen ducks, cowers or runs when shots fall: one
@@ -212,9 +230,16 @@ public class RemotePlayer extends IScriptable {
       reactions.Toggle(false);
     }
 
-    let controller: ref<AIHumanComponent> = puppet.GetAIControllerComponent();
-    if IsDefined(controller) && settings.disableCollider {
-      controller.DisableCollider();
+    if settings.disableCollider {
+      puppet.cybercrossNoCollider = true;
+      let character: ref<NPCPuppet> = puppet as NPCPuppet;
+      let controller: ref<AIHumanComponent> = puppet.GetAIControllerComponent();
+      if IsDefined(character) {
+        // The game's own switch, which its later updates of the collision respect.
+        character.DisableCollision();
+      } else if IsDefined(controller) {
+        controller.DisableCollider();
+      }
     }
     this.m_setupDone = true;
   }
@@ -245,6 +270,7 @@ public class RemotePlayer extends IScriptable {
     let flags: Uint32 = this.pose.flags;
 
     let followExactly: Bool = this.pose.snap
+      || this.m_placePending
       || (flags & CC_PF_TELEPORTED()) != 0u
       || (flags & CC_PF_IN_VEHICLE()) != 0u
       || (flags & CC_PF_IN_AIR()) != 0u
@@ -265,6 +291,7 @@ public class RemotePlayer extends IScriptable {
 
     if followExactly {
       this.m_lagTime = 0.0;
+      this.m_placePending = false;
       this.TeleportTo(controller, target, this.pose.yaw, settings);
       return;
     }
@@ -398,5 +425,19 @@ public class RemotePlayer extends IScriptable {
     }
     this.m_moveCommand = null;
     this.m_moveKind = -1;
+  }
+}
+
+// The game works out a character's collision again whenever its posture changes, and after
+// a fall it switches the collision on whatever was asked before. A character that stands in
+// for a player stays without it.
+@wrapMethod(NPCPuppet)
+public final func UpdateCollisionState(opt onRagdollDisabled: Bool) {
+  wrappedMethod(onRagdollDisabled);
+  if this.cybercrossRemoteId != 0u && this.cybercrossNoCollider && !this.IsDead() {
+    let controller: ref<AIHumanComponent> = this.GetAIControllerComponent();
+    if IsDefined(controller) {
+      controller.DisableCollider();
+    }
   }
 }

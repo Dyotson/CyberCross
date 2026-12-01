@@ -18,6 +18,11 @@ public class CCUiState extends IScriptable {
   // True while the main menu is on screen. Its world has a player too, and nothing may
   // start there.
   public let mainMenuOpen: Bool;
+  // True while the core is in a session that no session system is running: the game is
+  // loading a save, and the system of the loaded game takes the session up again.
+  public let kept: Bool;
+  // The host's options of that session, which the new system cannot ask the core for.
+  public let keptFlags: Uint32;
 
   // The shared instance. A detached one is returned should the blackboard definitions not
   // exist, so callers never see null.
@@ -252,7 +257,16 @@ public class CCMenu extends IScriptable {
     }
     controller.ccMainMenu = mainMenu;
     if mainMenu {
-      CCUiState.Get().mainMenuOpen = true;
+      let ui: ref<CCUiState> = CCUiState.Get();
+      ui.mainMenuOpen = true;
+      // A session is kept while a save loads. Here the player went back to the main menu
+      // instead, and that ends it.
+      if ui.kept {
+        ui.kept = false;
+        if CC_IsReady() && CC_State() != CC_STATE_OFFLINE() {
+          CC_Leave();
+        }
+      }
     }
     let lines: array<ref<CCMenuLine>> = CCMenu.Lines(controller, mainMenu);
     let i: Int32 = 0;
