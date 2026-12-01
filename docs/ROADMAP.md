@@ -18,7 +18,7 @@ confirmed on Windows so far. `docs/TESTING.md` has the details.
 | --- | --- |
 | Invite codes | done |
 | Encrypted sessions, no accounts | done |
-| Self-hostable hub: rendezvous and relay fallback | done; tested on one machine only |
+| Self-hostable hub: rendezvous and relay fallback | done; a hub behind a UDP tunnel relayed a session between two headless players that could not reach each other directly; not yet used by real games |
 | NAT hole punching | written; needs two real networks to confirm |
 | Direct connection by address (LAN, VPN, forwarded port) | done; tested on one machine only |
 | Up to 8 players, host forwards | done |

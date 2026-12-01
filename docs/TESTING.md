@@ -100,7 +100,9 @@ cannot reach a host on the local network.
 ### Not tested yet, and where testers are needed
 
 - Windows itself, including the clipboard there and the PowerShell installer.
-- NAT hole punching and the hub across real networks.
+- NAT hole punching, and real games through a hub. A hub behind a UDP tunnel was tried
+  with two headless players that could not reach each other directly: they joined through
+  it and stayed relayed for three minutes (see `crates/cc-hub/README.md`).
 - Shooting and driving on the Mac (it had no mouse in these runs), and a session between
   two Macs.
 - Smart weapons against a stand-in. The save used for the tests carries none.
