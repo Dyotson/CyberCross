@@ -3,8 +3,7 @@
 Co-op for Cyberpunk 2077 that works across **Windows**, **Linux** and **macOS**. Host from
 your own save, send a friend an invite, and meet in Night City.
 
-> **Pre-release.** There is no release yet, and it has been played on Linux and macOS but
-> not on Windows. Expect rough edges.
+> **Alpha.** It has been played on Linux and macOS but not on Windows. Expect rough edges.
 
 [What you get](#what-you-get) · [What you need](#what-you-need) · [Install](#install) ·
 [Play](#play) · [Problems](#problems) · [Status](#status) · [More](#more-documentation)
@@ -38,8 +37,8 @@ it when it is installed.
 
 ## Install
 
-Until there is a release, the builds are the artifacts of the
-[Package workflow](https://github.com/Dyotson/CyberCross/actions/workflows/package.yml):
+Download the newest build from the
+[releases page](https://github.com/Dyotson/CyberCross/releases):
 `CyberCross-windows-x64.zip` for Windows and Linux, `CyberCross-macos-arm64.zip` for macOS.
 
 **Windows**

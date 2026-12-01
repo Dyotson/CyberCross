@@ -3,8 +3,8 @@
 > **Status: pre-release.** The networking core is implemented and tested without the game.
 > The mod has been run in the game on Linux under Proton and on macOS, with the headless
 > player and with real games on both (see [TESTING.md](TESTING.md)). Windows has not been
-> tried, and no release has been published. Expect things not to work, and say so in an issue
-> when they do (see [TESTING.md](TESTING.md) for what to attach).
+> tried. Expect things not to work, and say so in an issue when they do (see
+> [TESTING.md](TESTING.md) for what to attach).
 
 ## Requirements
 
@@ -31,9 +31,10 @@
 - Every player needs the same CyberCross version. Players on different platforms can
   play together; the Linux build is the Windows build.
 
-Get the archives from the project's build artifacts (the `Package` workflow) until
-releases exist: `CyberCross-windows-x64.zip` (Windows and Linux) or
-`CyberCross-macos-arm64.zip`.
+Get the archives from the [releases page](https://github.com/Dyotson/CyberCross/releases):
+`CyberCross-windows-x64.zip` (Windows and Linux) or `CyberCross-macos-arm64.zip`. The
+`cybercross-tools-*` archives hold the hub and the headless test player and are not needed
+to play.
 
 ## Windows
 

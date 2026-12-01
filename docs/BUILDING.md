@@ -106,3 +106,10 @@ and bundle belong to CD PROJEKT RED: never copy, decompile into, or commit them.
 The `Package` workflow (`.github/workflows/package.yml`) builds the Windows and macOS
 archives and the `cc-hub` / `cc-bot` archives on every push to `main` and every `v*` tag,
 and keeps them as workflow artifacts. It publishes nothing.
+
+## Releases
+
+The `Package` workflow builds the archives on every push to `main` and keeps them as
+artifacts. Pushing a tag `v*` also publishes them, with `SHA256SUMS`, as a GitHub release;
+a tag with a hyphen (`v0.1.0-alpha.1`) becomes a pre-release. Write the notes first, as
+`docs/releases/<tag>.md`: the workflow uses that file as the release text.
