@@ -26,7 +26,8 @@
   ships a Codeware build.
 - **Tested setups: RED4ext 1.31.1 with redscript 0.5.32 and Codeware 1.21.6, the same
   without Codeware, and redscript 1.0.2 without Codeware.** Codeware 1.21.6 does not compile
-  under redscript 1.0.2 (the compiler stops on an error in Codeware's own scripts), so an
+  under redscript 1.0.2 (the compiler stops on an error in Codeware's own scripts, known
+  there as [issue 70](https://github.com/psiberx/cp2077-codeware/issues/70)), so an
   install with Codeware needs redscript 0.5.32.
 - Every player needs the same CyberCross version. Players on different platforms can
   play together; the Linux build is the Windows build.

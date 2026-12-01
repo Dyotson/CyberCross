@@ -15,9 +15,9 @@
 #
 # Doubled classes: redscript 1.0.2 sometimes writes a class into its output twice, the
 # first copy without method bodies, and the game then runs that empty copy: the part of
-# the mod it belongs to silently does nothing. It happened to subclasses compiled before
-# their base class, and to a different class from one compilation to the next, so one clean
-# compilation proves nothing. The check compiles several times, decompiles each result and
+# the mod it belongs to silently does nothing. It happens to a subclass whose base class
+# refers to it, and to a different class from one compilation to the next, so one clean
+# compilation proves nothing (https://github.com/jac3km4/redscript/issues/230). The check compiles several times, decompiles each result and
 # fails if any of the mod's classes is defined more than once.
 set -euo pipefail
 

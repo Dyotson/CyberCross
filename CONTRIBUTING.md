@@ -53,7 +53,8 @@ These come from the first runs in the game; `mod/README.md` has the details.
 - No script class of the mod extends another script class of the mod that is defined in a
   different file. redscript 1.0.2 sometimes writes a class into the compiled scripts twice,
   the first copy without method bodies, and the game runs the empty copy, so a part of the
-  mod silently does nothing. The parts the session system drives are plain classes that it
+  mod silently does nothing
+  ([redscript issue 230](https://github.com/jac3km4/redscript/issues/230)). The parts the session system drives are plain classes that it
   calls one by one.
 - Run `tools/check-scripts.sh` after every change to the scripts. It compiles several times
   (`CHECK_ROUNDS`, default 8) and fails if any class of the mod is defined twice. One clean

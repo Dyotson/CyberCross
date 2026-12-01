@@ -618,9 +618,13 @@ changing the scripts should know these.
 * **Doubled classes.** redscript 1.0.2 sometimes writes a class into the compiled scripts
   twice, the first copy without method bodies, and the game runs the empty copy, so a part
   of the mod silently does nothing. Which class is hit changes between compilations. It
-  happened to subclasses compiled before their base class (files compile in name order).
-  The rule: no script class of the mod may extend another script class of the mod that is
-  defined in a different file. The four parts driven by the session system (remote players,
+  happens to a subclass whose base class refers to it, directly or through another class,
+  as the mod's parts did: their base class took the session system, which holds them. It
+  happens every time when the subclass is compiled before its base, and in some
+  compilations when the two are in different modules. Eight lines reproduce it; it is
+  reported as [redscript issue 230](https://github.com/jac3km4/redscript/issues/230).
+  The rule here is stricter than the cause and easier to keep: no script class of the mod
+  may extend another script class of the mod that is defined in a different file. The four parts driven by the session system (remote players,
   host clock, combat, markers) are plain classes that the system calls one by one.
   `tools/check-scripts.sh` compiles several times (`CHECK_ROUNDS`, default 8) and fails if
   any class of the mod is defined twice. The problem was only seen with redscript 1.0.2,
@@ -639,7 +643,9 @@ changing the scripts should know these.
 * **Both compilers.** Every change must compile with redscript 1.0.2 and with 0.5.32, and
   with Codeware under 0.5.32 (`tools/check-scripts.sh <Codeware Scripts folder>`), because
   Codeware 1.21.6 does not compile under 1.0.2 (the compiler stops on an error in Codeware's
-  own scripts, `OVERRIDE_RETURN_TYPE_MISMATCH`). redscript 0.5.32 has no `!=` for `Bool`
+  own scripts, `OVERRIDE_RETURN_TYPE_MISMATCH`; known there as
+  [issue 70](https://github.com/psiberx/cp2077-codeware/issues/70), with a fix waiting in
+  [pull request 68](https://github.com/psiberx/cp2077-codeware/pull/68)). redscript 0.5.32 has no `!=` for `Bool`
   (write `!Equals(a, b)`) and no `continue`.
 * **The main menu's player.** A check of the player's record against
   `Character.Player_Puppet_Menu` does not catch the main menu's player in game 2.5, so the
