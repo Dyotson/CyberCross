@@ -1,23 +1,23 @@
 # Testing
 
-Only some of the mod has been confirmed in a running game so far (see below), so every
-in-game result is worth reporting, including "it did nothing". State the platform, the game patch and the
-loader version with it.
+The mod has been confirmed in a running game on Linux and on macOS (see below), not on
+Windows, so every in-game result is worth reporting, including "it did nothing". State the
+platform, the game patch and the loader version with it.
 
 ## What has been tested in the game
 
-All on Linux, the Windows build of the mod under Proton (Proton Experimental 11.0), game
-patch 2.5 (Steam), RED4ext 1.31.1. Two setups:
+### Linux
 
-1. redscript 1.0.2 without Codeware (the game's own spawner).
-2. redscript 0.5.32 with Codeware 1.21.6. Codeware 1.21.6 does not compile under redscript
-   1.0.2: the compiler stops on an error in Codeware's own scripts
-   (`OVERRIDE_RETURN_TYPE_MISMATCH`), so an install with Codeware needs redscript 0.5.32.
-   The doubled-class problem described in `mod/README.md` was only seen with redscript 1.0.2.
+The Windows build of the mod under Proton (Proton Experimental 11.0), game patch 2.5
+(Steam), RED4ext 1.31.1, in three setups: redscript 0.5.32 with Codeware 1.21.6, redscript
+0.5.32 without Codeware, and redscript 1.0.2 without Codeware. Codeware 1.21.6 does not
+compile under redscript 1.0.2: the compiler stops on an error in Codeware's own scripts
+(`OVERRIDE_RETURN_TYPE_MISMATCH`). The doubled-class problem described in `mod/README.md`
+was only seen with redscript 1.0.2.
 
-The first runs used one real game and the headless player `cc-bot` on one machine,
-connected by address. Later, two real games ran in one session on one machine, each with
-its own game folder, save and settings, joined through the clipboard.
+The runs used one real game and the headless player `cc-bot`, and two real games in one
+session on one machine, each with its own game folder, save and settings, joined through
+the clipboard.
 
 Confirmed:
 
@@ -30,56 +30,92 @@ Confirmed:
   menu stays open.
 - Hosting puts the invite on the clipboard (through Wine) and shows a notice; joining reads
   it from the clipboard.
-- Both directions with the headless player, and between two real games: each game sees the
-  other's stand-in character (an ordinary citizen), which follows the other player's
-  movement. "Go to host" works and the marker shows.
-- The friendly fire switch reaches the other player. The health state is sent. The host's
-  time of day is sent (seen on the headless player).
-- A weapon drawn in one game appears in the stand-in's hand in the other game. Shots are
-  relayed and the other game plays them on the stand-in; this was confirmed in the logs of
-  both sides and not judged by eye.
-- Stand-ins first reacted like citizens: at the first shots one ducked to the ground at the
-  shooter's feet. After their reactions were switched off, a stand-in stayed calm under
-  fire.
-- Leaving cleans up with Codeware: a stand-in appears about a tenth of a second after it is
-  asked for and is gone at once when its player leaves. With the game's own spawner it
-  works, but a request sometimes stayed unanswered for up to about 25 seconds, and a
-  stand-in given back to the game stayed standing where it was, still there minutes later;
-  nothing was found that removes it. The mod tells the player once per game start when it
-  runs without Codeware.
-- A marker rides on each stand-in character and shows on the HUD. A player too far away to
-  have a character (beyond about 250 m) has no marker.
+- Each game sees the other's stand-in character (an ordinary citizen), which follows the
+  other player's movement. "Go to host" works.
+- A marker rides on each stand-in character and shows on the HUD, on the minimap and on the
+  world map. A player too far away to have a character (beyond about 250 m) has no marker.
 - A save made during a session, loaded again in a fresh start, held no marker and no
   character.
-- Friendly fire between two real games: a melee hit and a rifle hit on a stand-in were each
-  relayed with their damage number (59.9 and 135.8) and applied in the other game, whose
-  health dropped by that amount. With the bullet attack type the victim stays on its feet
-  (an earlier knockdown came from the "run over by a car" attack type the hit used then).
-  The muzzle flash of a shot was seen on the shooter's stand-in in the other game.
-  Switching between three weapons was mirrored on the stand-in each time.
-- Weapon safety: the game counts a stand-in as a friend. With friendly fire on, the mod
-  makes the stand-in neutral to the local player and puts the game's status effect for
-  exempt targets on it; a trace showed the game's "aiming at a friend" flag stays off while
-  aiming at it. With friendly fire off the stand-in is made a friend of the player; that the
-  gun is then lowered was not checked, and neither was that no damage is relayed with
-  friendly fire off.
+- Stand-ins, with Codeware and with the game's own spawner: a stand-in appears about a
+  tenth of a second after it is asked for and is gone at once when its player leaves. The
+  game's own spawner needed two things for that, both found in these runs: it does not
+  place a character where the player is looking (six requests stayed unanswered until the
+  camera turned away), so the mod asks for the character behind the camera and then moves
+  it to its place; and it does not remove a character near the player when asked, so the
+  mod destroys the entity itself.
+- The host's time of day is applied in a guest's game. Only the time of day is moved: the
+  guest keeps its own date. A guest that is up to fifteen game minutes ahead is left alone
+  (the host's clock stops in its pause menu); loading an older save on the host moved the
+  guest back by the difference.
+- A weapon drawn in one game appears in the stand-in's hand in the other game, and
+  switching between three weapons was mirrored each time. Shots are relayed and played on
+  the stand-in (logs of both sides), and the muzzle flash was seen. A stand-in stays calm
+  under fire.
+- Friendly fire off (the default): the game lowers the weapon when it points at a stand-in
+  and does not fire; shots fired past it and swept across it sent nothing and hurt nobody.
+- Friendly fire on: melee and bullet hits on a stand-in are relayed with their damage and
+  applied in the other game, whose health drops by that amount; the victim stays on its
+  feet. The stand-in shows its player's health. A player was killed that way in both
+  directions: the victim gets the game's own death screen, and the other game shows the
+  stand-in dead on the ground. Hits on the body are not relayed.
+- Hitting a stand-in does not bring the police. Before a fix it did: the stand-ins are
+  citizens' records, a few hits gave the shooter a wanted level, and the police killed him.
+- A session survives loading a save. A guest who died and loaded the last checkpoint was
+  back in the session about nine seconds later, and so was a host, who kept the guest and
+  the friendly fire setting. The others see that player's character go and come back.
+- Vehicles: a host who drives is followed by the stand-in in the guest's game, at the
+  car's position, without lag at about 15 m/s. The car itself is not shown, so the stand-in
+  slides along on foot. "Go to host" puts the guest next to the seated host.
 
-Earlier misses had ordinary causes, not the mod: the bullets of a smart weapon without a
-lock fly off in arcs, the game blocks shots at arm's length from a character, and one shot
-through a scope simply missed. Smart weapons were not seen to lock on a stand-in; that is
-open.
+### macOS
 
-Not tested yet, and where testers are needed:
+Apple silicon (M3 Pro), macOS 27.2, game 2.5.0 (Steam), RED4ext-macos 0.3.0 with the
+Codeware, ArchiveXL and TweakXL it ships, redscript 0.5.32. The Mac was driven from another
+machine: key presses and a test script, no mouse. The other player was a real game on
+Linux on the same network, in one run each as guest and as host.
 
-- Windows itself, and macOS, including the clipboard there and the PowerShell installer.
-- NAT hole punching and the hub across real networks, and two games on separate machines.
-- Vehicles.
-- The host's time of day applied in a guest game.
-- A hit that kills, and the downed and dead states on both sides.
-- Health shown on the stand-in.
-- Friendly fire switched off (the gun lowered at a stand-in, no damage relayed).
-- Smart weapons locking on a stand-in.
-- Whether the minimap and the world map show the markers.
+Confirmed:
+
+- The loader's plugin check accepts the plugin, the loader loads it, the core starts and
+  the scripts compile without warnings together with the port's Codeware.
+- The main menu shows "Co-op: off" and the pause menu the three lines of a hosted session.
+  The Mac build of the game has one more menu entry of its own ("Mods"), and the lines
+  still fit.
+- Hosting on the Mac: the invite is on the Mac's clipboard, the Linux game joins, each side
+  shows the other's stand-in, with its marker on the HUD and the minimap.
+- Joining from the Mac: the session of a Linux host, with the host's time of day applied
+  and "go to host" working.
+- A weapon drawn in the Linux game appears on its stand-in on the Mac.
+- Friendly fire switched on by the Mac host reaches the guest. Hits from the Linux game
+  take the Mac player's health, the stand-in on the Linux side shows it, and the Mac player
+  was killed that way: death screen on the Mac, a body on the Linux side.
+- The Mac host loaded its checkpoint after that death and was back in the session nine
+  seconds later, with the guest still there.
+- `cc-bot` built for macOS joins a session hosted by a Linux game.
+
+Two things macOS asks of the player are described in [INSTALL.md](INSTALL.md): the firewall
+must allow the game to accept connections before it can host, and a game started over SSH
+cannot reach a host on the local network.
+
+### Not tested yet, and where testers are needed
+
+- Windows itself, including the clipboard there and the PowerShell installer.
+- NAT hole punching and the hub across real networks.
+- Shooting and driving on the Mac (it had no mouse in these runs), and a session between
+  two Macs.
+- Smart weapons against a stand-in. The save used for the tests carries none.
+- More than two real games in one session.
+- What the others see of a player with the Second Heart implant, who dies and comes back
+  without loading.
+- Explosions, a car driven into a stand-in, and a stand-in thrown down by one.
+
+Known limits, seen in these runs:
+
+- The damage one player deals another is the weapon's base damage with the game's usual
+  random spread. Critical hits, perks and the victim's armour are not part of it.
+- A weapon that makes its target bleed or burn does so to the stand-in, and each tick is
+  relayed as a small hit.
+- A stand-in can be talked to like the citizen it is (the game shows its prompt).
 
 ## Alone: one game, one bot
 
@@ -148,6 +184,7 @@ and once directly.
 
 For each row check: join succeeds, both see the other's character moving, leaving and
 rejoining works, the host's time of day reaches the guest, "go to host" moves the guest,
+a session survives one player loading a save,
 and nothing stalls for more than a moment over five minutes of play. Note the
 network setup (same LAN, hub, forwarded port, VPN) in the result.
 

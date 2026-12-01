@@ -210,8 +210,7 @@ if (Test-Path -LiteralPath (Join-Path $game "engine\tools\scc.exe")) {
 if (Test-Path -LiteralPath (Join-Path $game "red4ext\plugins\Codeware\Codeware.dll")) {
     Write-Output "  ok       Codeware"
 } else {
-    Write-Output "  absent   Codeware (recommended; without it other players may appear late"
-    Write-Output "           and stay behind after they leave)"
+    Write-Output "  absent   Codeware (optional; CyberCross uses it when it is installed)"
     Write-Output "           https://github.com/psiberx/cp2077-codeware/releases"
 }
 

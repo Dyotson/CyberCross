@@ -306,8 +306,7 @@ fi
 if [ -f "$game/red4ext/plugins/Codeware/$codeware_file" ]; then
     say "  ok       Codeware"
 else
-    say "  absent   Codeware (recommended; without it other players may appear late"
-    say "           and stay behind after they leave)"
+    say "  absent   Codeware (optional; CyberCross uses it when it is installed)"
     say "           https://github.com/psiberx/cp2077-codeware/releases"
 fi
 

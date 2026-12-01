@@ -6,10 +6,11 @@ page is honest about where it stands.
 
 Legend: **done** means implemented and covered by automated tests that need no game;
 **confirmed on Linux** means it was seen working in a running game (game 2.5 under Proton,
-one game and the headless player `cc-bot` on one machine); **untested in game** means the
-code is written and compiles against the game's scripts, but nobody has confirmed it in a
-running game yet; **planned** means not started. Nothing has been confirmed on Windows or
-macOS so far.
+with the headless player `cc-bot` or with two real games); **confirmed on macOS** means
+the same on a Mac (game 2.5.0, with a Linux game as the other player); **untested in
+game** means the code is written and compiles against the game's scripts, but nobody has
+confirmed it in a running game yet; **planned** means not started. Nothing has been
+confirmed on Windows so far. `docs/TESTING.md` has the details.
 
 ## 0.1: play in the same city
 
@@ -23,13 +24,14 @@ macOS so far.
 | Up to 8 players, host forwards | done |
 | Headless test player (`cc-bot`) | done |
 | Core on Windows, Linux and macOS | done (tests run on all three) |
-| Plugin for Windows and macOS from one source tree | builds; loads on Linux under Proton (the Windows build); not yet loaded on Windows or macOS |
+| Plugin for Windows and macOS from one source tree | builds; loads on Linux under Proton (the Windows build) and on macOS; not yet loaded on Windows |
 | Linux through Proton | confirmed on Linux: loads, hosts and joins |
-| Other players visible and moving in your world | confirmed on Linux against the headless player in both directions, and between two real games |
-| Stand-in characters removed when their player leaves | confirmed on Linux with Codeware (gone at once); with the game's own spawner a stand-in can appear late and stay behind |
-| Menu entries to host, join, copy the invite, go to the host, leave | confirmed on Linux |
-| Copy and paste of invites through the system clipboard | confirmed on Linux (through Wine); untested on Windows and macOS |
-| Host's time of day for everyone | sending confirmed on Linux (seen on the headless player); applying it in a guest game untested |
+| Other players visible and moving in your world | confirmed on Linux and on macOS, and between a Linux and a Mac game in both roles |
+| Stand-in characters appear at once and are removed when their player leaves | confirmed on Linux with Codeware and with the game's own spawner; on macOS with Codeware |
+| Menu entries to host, join, copy the invite, go to the host, leave | confirmed on Linux; on macOS the lines were seen, and hosting, joining and "go to host" were run through the same functions by a test script |
+| Copy and paste of invites through the system clipboard | confirmed on Linux (through Wine) and on macOS; untested on Windows |
+| Host's time of day for everyone | confirmed on Linux and macOS; the guest keeps its own date |
+| A session survives loading a save, also after a death | confirmed on Linux for host and guest, on macOS for a host |
 | Chat and map markers (protocol) | done in the core; no in-game chat window yet |
 
 ## 0.2: fight together
@@ -38,16 +40,17 @@ macOS so far.
 | --- | --- |
 | Weapon drawn or holstered sent to other players | confirmed on Linux |
 | Weapons shown in other players' hands | confirmed on Linux with two games |
-| Shots from other players | relayed and played on the stand-in, confirmed in the logs of both sides on Linux; not judged by eye |
+| Shots from other players | relayed and played on the stand-in, confirmed in the logs of both sides on Linux; the muzzle flash was seen |
 | Stand-ins stay calm under fire | confirmed on Linux |
 | Friendly fire switch reaches the other player | confirmed on Linux |
-| Damage between players when the host enables it | confirmed on Linux between two games (a melee and a rifle hit relayed and applied, the victim stays on its feet); a hit that kills and friendly fire off not tested |
+| Damage between players when the host enables it | confirmed on Linux and from Linux to macOS, kills included; it is the weapon's base damage, without critical hits, perks or the victim's armour |
+| Friendly fire off: weapon lowered at a stand-in, nothing relayed | confirmed on Linux |
+| No police for hitting another player's stand-in | confirmed on Linux |
 | Smart weapons locking on a stand-in | not seen to work; open |
-| Health state sent to other players | confirmed on Linux |
-| Health and death of other players shown | untested in game; experimental |
-| Markers on the stand-in characters | confirmed on Linux on the HUD; minimap and world map not checked; a player beyond about 250 m has no character and no marker |
+| Health and death of other players shown | confirmed on Linux, and on Linux for a Mac player |
+| Markers on the stand-in characters | confirmed on Linux on the HUD, the minimap and the world map, on macOS on the HUD and the minimap; a player beyond about 250 m has no character and no marker |
 | Downed state and revive instead of loading a save | planned |
-| Vehicles: seeing others drive, riding as a passenger | protocol and core done; scripts planned |
+| Vehicles: seeing others drive, riding as a passenger | protocol and core done; a driving player is followed by the stand-in on foot (confirmed on Linux); showing the vehicle and riding along are planned |
 | Name tags | planned |
 | The player's own look instead of a stand-in character | planned |
 
@@ -74,13 +77,11 @@ a different kind of project.
 ## Platform notes
 
 - **Windows.** The reference platform for the loaders CyberCross builds on.
-- **Codeware.** Strongly recommended, not required. With it a stand-in appears within about a
-  tenth of a second and is gone at once when its player leaves. Without it the game's own
-  spawner is used, which can answer late and leaves stand-ins standing after their player
-  has left. Codeware 1.21.6 needs redscript 0.5.32.
+- **Codeware.** Optional. With it and without it a stand-in appears within about a tenth of
+  a second and is gone at once when its player leaves. Codeware 1.21.6 needs redscript
+  0.5.32.
 - **Linux.** Runs the Windows build of the mod under Proton; needs a launch option and a
   current Visual C++ runtime in the prefix.
 - **macOS.** Depends on a community port of the plugin loader that supports one game
-  build at a time. After each game patch the Mac side waits for that port. Loading a save
-  from inside a running game does not work there yet, which is one reason CyberCross has
-  every player use their own save.
+  build at a time. After each game patch the Mac side waits for that port. The macOS
+  firewall has to allow the game before it can host.

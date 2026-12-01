@@ -1,9 +1,9 @@
 # Installing CyberCross
 
 > **Status: pre-release.** The networking core is implemented and tested without the game.
-> The mod has been run in the game on Linux under Proton only, with the headless player and
-> with two real games (see [TESTING.md](TESTING.md)). Windows and macOS have not been tried,
-> and no release has been published. Expect things not to work, and say so in an issue
+> The mod has been run in the game on Linux under Proton and on macOS, with the headless
+> player and with real games on both (see [TESTING.md](TESTING.md)). Windows has not been
+> tried, and no release has been published. Expect things not to work, and say so in an issue
 > when they do (see [TESTING.md](TESTING.md) for what to attach).
 
 ## Requirements
@@ -19,18 +19,15 @@
 - [redscript](https://github.com/jac3km4/redscript/releases) for the script compiler
   (`engine/tools/scc.exe`, or `engine/tools/scc` on macOS). **Install redscript 0.5.32.**
   redscript 1.0.2 only works without Codeware.
-- [Codeware](https://github.com/psiberx/cp2077-codeware/releases) 1.21 or newer, strongly
-  recommended. With it CyberCross spawns other players through Codeware: a stand-in appears
-  about a tenth of a second after it is asked for and is gone at once when its player
-  leaves. Without it the mod uses the game's own spawn system, which works but can answer
-  late (requests were seen to go unanswered for about 25 seconds in total) and leaves a
-  stand-in standing where it was after its player has left (nothing was found that removes
-  it). The mod says so once per game start. The
-  macOS port ships a Codeware build.
-- **Recommended setup: RED4ext 1.31.1, redscript 0.5.32 and Codeware 1.21.6.** Codeware
-  1.21.6 does not compile under redscript 1.0.2 (the compiler stops on an error in
-  Codeware's own scripts), so an install with Codeware needs redscript 0.5.32. The setups
-  tested are this one and redscript 1.0.2 without Codeware.
+- [Codeware](https://github.com/psiberx/cp2077-codeware/releases) 1.21 or newer, optional.
+  With it CyberCross spawns other players through Codeware; without it the mod uses the
+  game's own spawn system. Both were run in the game: a stand-in appears about a tenth of a
+  second after it is asked for and is gone at once when its player leaves. The macOS port
+  ships a Codeware build.
+- **Tested setups: RED4ext 1.31.1 with redscript 0.5.32 and Codeware 1.21.6, the same
+  without Codeware, and redscript 1.0.2 without Codeware.** Codeware 1.21.6 does not compile
+  under redscript 1.0.2 (the compiler stops on an error in Codeware's own scripts), so an
+  install with Codeware needs redscript 0.5.32.
 - Every player needs the same CyberCross version. Players on different platforms can
   play together; the Linux build is the Windows build.
 
@@ -96,6 +93,16 @@ game build at a time.
 4. Start the game with `launch_red4ext.sh` in the game folder, with Steam running. The
    Steam **Play** button starts the game without mods.
 
+Two things macOS itself asks for, both seen in the first runs:
+
+- **Hosting.** The first time the game listens for players, the macOS firewall asks whether
+  it may accept incoming connections. Until that is allowed, guests get "The host did not
+  answer". The setting is under System Settings, Network, Firewall, Options.
+- **Joining a host on your own network.** macOS decides per program whether it may reach
+  devices on the local network. Started from a terminal on the Mac (Terminal, iTerm), the
+  game joined a host on the same network. Started over SSH from another machine it could
+  not: the log says "No route to host", and no prompt appears.
+
 After a game update the loader refuses all mods until the port publishes a build for the
 new version. Steam's "Verify integrity of game files" also restores the stock binary and
 you have to repeat the port's install step.
@@ -154,7 +161,12 @@ are three ways:
   connect from outside.
 - Both at once: `CODE@hub#host`.
 
-The host's firewall must allow the UDP port. There are no accounts and no central server.
+The host's firewall must allow the UDP port (on macOS, see the note in the macOS section).
+There are no accounts and no central server.
+
+A session survives loading a save: after a death, or a load from the menu, the player is
+back in the same session a few seconds after the save has loaded, and a host who reloads
+keeps the guests. Going back to the main menu, or quitting, ends it.
 
 ## Updating
 
@@ -187,4 +199,6 @@ else is touched: the scripts live inside the folder and nothing is written to sa
 | macOS: the loader refuses the libraries | They lost their signature. Extract again without rewriting files, or run `codesign -f -s - <file>` on both libraries. |
 | After a game update nothing loads | Wait for the loader to support the new patch; CyberCross follows it. |
 | Guests cannot connect | Check the invite suffix, that the hub or the forwarded UDP port is reachable from outside, and that everyone runs the same CyberCross version. Try both players on one LAN first. |
-| The other player's character does not appear | Check `cybercross.log` on both sides for the peer joining; the character is a stand-in NPC and appears only within range of the other player. Without Codeware it can also appear late (requests were seen to go unanswered for about 25 seconds in total). |
+| The other player's character does not appear | Check `cybercross.log` on both sides for the peer joining; the character is a stand-in NPC and appears only within range of the other player. |
+| macOS: guests get "The host did not answer" | The macOS firewall blocks the game's port. Allow incoming connections for the game (System Settings, Network, Firewall, Options). |
+| macOS: joining fails and the log says "No route to host" | macOS does not let this copy of the game reach the local network. Start the game from a terminal on the Mac itself, not over SSH. |

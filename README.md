@@ -8,35 +8,38 @@ in the same session.
 
 ## Status
 
-Early development. First tests in a running game were made on **Linux under Proton**, on
-game patch 2.5, with the headless player `cc-bot` and also with two real games on one
-machine.
+Early development. The mod has run in the game on **Linux under Proton** (the Windows
+build) and on **macOS** (Apple silicon), on game patch 2.5: with the headless player
+`cc-bot`, with two real games on one Linux machine, and with a Linux game and a Mac game in
+one session over a local network. It has not run on Windows itself.
 
-Confirmed there:
+Confirmed in those runs:
 
-- The plugin loads, the core starts and the scripts compile without warnings.
-- Hosting and joining work in both directions with `cc-bot`, and between two real games
-  joined through the clipboard. The other player appears as a stand-in character that
-  follows that player's movement.
-- The menu entries, "go to host", the friendly fire switch, the marker on each stand-in
-  character, and the host's time of day (seen arriving at the headless player).
+- The plugin loads, the core starts and the scripts compile without warnings, on Linux and
+  on macOS (there with the loader port's own Codeware).
+- Hosting and joining work with `cc-bot` and between real games, in both directions
+  between Linux and macOS. Invites travel through the system clipboard on both.
+- The other player appears as a stand-in character that follows that player's movement,
+  with a marker on the HUD, the minimap and the world map. "Go to host" works.
+- The menu entries on both platforms, the friendly fire switch, and the host's time of day
+  applied in a guest's game (the guest keeps its own date).
 - A weapon drawn in one game appears in the stand-in's hand in the other game. Shots are
-  relayed and the other game plays them on the stand-in (seen in the logs of both sides).
-  A stand-in stays calm under fire.
-- Leaving removes the stand-in characters when Codeware is installed. Without Codeware the
-  game's own spawner is used: it works, but a stand-in can appear late and can stay behind
-  after its player leaves. Codeware is strongly recommended.
+  relayed and played on the stand-in. A stand-in stays calm under fire.
+- Friendly fire, when the host switches it on: hits are relayed with their damage and
+  applied, a stand-in shows its player's health, a player can be killed that way, and the
+  death shows as a body in the other game. With friendly fire off the weapon is lowered at
+  a stand-in and nothing is relayed. Hitting a stand-in does not bring the police.
+- A session survives loading a save, also after a death: the player comes back into the
+  same session, and a host who reloads keeps the guests.
+- A player who drives is followed by the stand-in, on foot: vehicles are not shown yet.
+- Stand-ins appear within about a tenth of a second and are gone at once when their player
+  leaves, with Codeware and without it.
 - A save made during a session carries no marker and no character.
-- Friendly fire between two real games: a melee hit and a rifle hit on a stand-in were each
-  relayed with their damage and applied in the other game, whose health dropped by that
-  amount. The victim stays on its feet. Switching between three weapons was mirrored on the
-  stand-in each time, and the muzzle flash of a shot was seen on the shooter's stand-in.
-  Smart weapons were not seen to lock on a stand-in; that is open.
 
-Not tested yet: Windows, macOS, NAT hole punching and the hub across real networks, the
-PowerShell installer, the clipboard on Windows and macOS, vehicles, the time of day applied
-in a guest game, a hit that kills, the downed and dead states on both sides, health shown on
-a stand-in, and friendly fire switched off.
+Not tested yet: Windows, NAT hole punching and the hub across real networks, the PowerShell
+installer, smart weapons against a stand-in, and shooting from the Mac side (the Mac was
+driven from another machine, without a mouse). The damage one player deals another is the
+weapon's base damage: critical hits, perks and the victim's armour are not part of it yet.
 
 The networking core is covered by automated tests on Linux, Windows and macOS: invites,
 encrypted sessions, the hub, direct connections and the playback of other players. The game
